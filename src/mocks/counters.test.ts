@@ -226,6 +226,20 @@ describe('call again, served and missed', () => {
   });
 });
 
+describe('stale screens', () => {
+  it('refuses a second "call next" from a screen that saw the previous student', () => {
+    const db = claimed();
+    callNext(db, 'ctr_3', OKON, false, now, null);
+    const first = current(db)?.id ?? '';
+    callNext(db, 'ctr_3', OKON, true, later(1), first);
+    const second = current(db)?.id;
+    // The other tab still shows the first student.
+    expect(codeOf(() => callNext(db, 'ctr_3', OKON, true, later(2), first))).toBe('invalid_state');
+    expect(codeOf(() => markServed(db, 'ctr_3', OKON, later(2), first))).toBe('invalid_state');
+    expect(current(db)?.id).toBe(second);
+  });
+});
+
 describe('retryAnnouncement', () => {
   it('replays a failed call without counting a call', () => {
     const db = claimed();

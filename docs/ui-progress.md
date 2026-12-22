@@ -341,3 +341,23 @@ Plan: `docs/plan-attendant.md`, approved with the recommended answers.
 - No sideways scroll at 375 px.
 
 **Not verified:** screen reader; 768 px (left for A6).
+
+## Attendant A6: polish (done)
+- **768 px:** the console, queues and speaker pages all fit, with no sideways scroll. The console stacks its panels under Now serving.
+- **Keyboard:**
+  - The console's tab order is: counter actions, Again / primary / Missed, Mark served, Full queue, Pause, Close, Details, then the shell.
+  - Every control shows a focus ring.
+  - Shortcuts are ignored while a dialog is open.
+- **Offline (fixed):** Pause, Close, Reopen and Hand back counter stayed clickable and could only fail. They're now disabled while offline, with "Available when you're back online". The serving actions were already disabled with a reason. All actions came back on reconnect.
+- **Two screens on one counter (fixed):** if both pressed "Served, call next", the second press served the student the first press had just called, so that student was skipped.
+  - Call next, Served and Missed now send `expectCurrent` (the ticket the screen showed). The mock refuses a mismatch with `invalid_state` and changes nothing.
+  - The console says "Another screen on this counter acted first…" (as a toast and read aloud).
+  - Covered by a unit test, and checked in two tabs: one student was called and the other tab was refused.
+
+**Still not verified:**
+- A screen reader.
+- The shared-element animation from the design.
+
+**Known limits:**
+- Undo can't take back a spoken announcement.
+- The speaker heartbeat goes stale in throttled background tabs (mock only).

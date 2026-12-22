@@ -149,16 +149,28 @@ export function releaseCounter(db: MockDb, counterId: string, staffId: string): 
  * Serve the current student (if asked) and call the next in calling order.
  * If no one is waiting, the current student is still marked served.
  */
+/**
+ * Guard against acting on a stale screen (two tabs on one counter, a double press):
+ * when the client says which ticket it saw as current, it must still be the one.
+ * `null` means "I saw no one".
+ */
+function expectCurrent(current: { id: string } | undefined, expected: string | null | undefined) {
+  if (expected === undefined) return;
+  if ((current?.id ?? null) !== expected) throw new ServiceError('invalid_state');
+}
+
 export function callNext(
   db: MockDb,
   counterId: string,
   staffId: string,
   completeCurrent: boolean,
   now: Date,
+  expected?: string | null,
 ): void {
   const counter = ownCounter(db, counterId, staffId);
   const current = currentAt(db, counter);
   if (current && !completeCurrent) throw new ServiceError('counter_busy');
+  expectCurrent(current, expected);
   if (db.service.state === 'paused') throw new ServiceError('queue_paused');
 
   const next = waitingOrder(db)[0];
@@ -230,18 +242,20 @@ export function callAgain(db: MockDb, counterId: string, staffId: string, now: D
   announce(db, counter, current.number, 'call_again', now);
 }
 
-export function markServed(db: MockDb, counterId: string, staffId: string, now: Date): void {
+export function markServed(db: MockDb, counterId: string, staffId: string, now: Date, expected?: string | null): void {
   const counter = ownCounter(db, counterId, staffId);
   const current = requireCurrent(db, counter);
+  expectCurrent(current, expected);
   step(db, current, { type: 'serve' }, now);
   recordDuration(db, current, now);
   counter.currentTicketId = undefined;
   counter.lastCall = undefined;
 }
 
-export function markMissed(db: MockDb, counterId: string, staffId: string, now: Date): void {
+export function markMissed(db: MockDb, counterId: string, staffId: string, now: Date, expected?: string | null): void {
   const counter = ownCounter(db, counterId, staffId);
   const current = requireCurrent(db, counter);
+  expectCurrent(current, expected);
   if (!canMarkMissed(current, now)) throw new ServiceError('too_early');
   step(db, current, { type: 'miss' }, now);
   counter.currentTicketId = undefined;

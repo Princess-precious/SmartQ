@@ -460,12 +460,12 @@ export function createMockServices(options: { dev: boolean }): Services {
     watchConsole(counterId, listener) {
       return feed.watch((db, now) => consoleView(db, counterId, now), listener);
     },
-    callNext: (id, { completeCurrent }) =>
-      act(id, (db, staffId, now) => callNext(db, id, staffId, completeCurrent, now)),
+    callNext: (id, { completeCurrent, expectCurrent }) =>
+      act(id, (db, staffId, now) => callNext(db, id, staffId, completeCurrent, now, expectCurrent)),
     undoCallNext: (id) => act(id, (db, staffId, now) => undoCallNext(db, id, staffId, now)),
     callAgain: (id) => act(id, (db, staffId, now) => callAgain(db, id, staffId, now)),
-    served: (id) => act(id, (db, staffId, now) => markServed(db, id, staffId, now)),
-    missed: (id) => act(id, (db, staffId, now) => markMissed(db, id, staffId, now)),
+    served: (id, options) => act(id, (db, staffId, now) => markServed(db, id, staffId, now, options?.expectCurrent)),
+    missed: (id, options) => act(id, (db, staffId, now) => markMissed(db, id, staffId, now, options?.expectCurrent)),
   };
 
   const staffQueue: StaffQueueService = {

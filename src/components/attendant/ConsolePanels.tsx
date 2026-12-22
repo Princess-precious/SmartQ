@@ -113,10 +113,12 @@ const SERVICE_LABEL = {
 export function ServicePanel({
   view,
   pending,
+  offline,
   onChange,
 }: {
   view: ConsoleView;
   pending: boolean;
+  offline: boolean;
   /** `close` asks for confirmation first, in the console. */
   onChange: (change: 'pause' | 'resume' | 'close' | 'open') => void;
 }) {
@@ -130,23 +132,24 @@ export function ServicePanel({
         {view.openCounters} {view.openCounters === 1 ? 'counter' : 'counters'} open
         {view.serviceState === 'closed' ? ' · students already waiting are still served' : ''}
       </p>
+      {offline ? <p className="mt-2 text-micro text-fg-subtle">Available when you&apos;re back online.</p> : null}
       <div className="mt-4 flex flex-wrap gap-2">
         {view.serviceState === 'open' ? (
-          <Button size="sm" variant="secondary" icon="pause" onClick={() => onChange('pause')} loading={pending}>
+          <Button size="sm" variant="secondary" icon="pause" onClick={() => onChange('pause')} loading={pending} disabled={offline}>
             Pause queue
           </Button>
         ) : null}
         {view.serviceState === 'paused' ? (
-          <Button size="sm" icon="play" onClick={() => onChange('resume')} loading={pending}>
+          <Button size="sm" icon="play" onClick={() => onChange('resume')} loading={pending} disabled={offline}>
             Resume
           </Button>
         ) : null}
         {view.serviceState !== 'closed' ? (
-          <Button size="sm" variant="ghost" icon="stop" onClick={() => onChange('close')} disabled={pending}>
+          <Button size="sm" variant="ghost" icon="stop" onClick={() => onChange('close')} disabled={pending || offline}>
             Close queue
           </Button>
         ) : (
-          <Button size="sm" variant="secondary" icon="play" onClick={() => onChange('open')} loading={pending}>
+          <Button size="sm" variant="secondary" icon="play" onClick={() => onChange('open')} loading={pending} disabled={offline}>
             Reopen queue
           </Button>
         )}

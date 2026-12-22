@@ -11,6 +11,7 @@ import type { ConsoleView, Counter } from '@/domain/types';
 import { isShortcut, missedState } from '@/lib/staff';
 import { useNow } from '@/lib/useNow';
 import { errorMessage } from '@/services/errorCopy';
+import { isServiceError } from '@/services/errors';
 import { useConnection, useLive, useServices } from '@/services/react';
 import { QueuesPanel, ServicePanel, SpeakerPanel, UpNextPanel } from './ConsolePanels';
 import { NowServing, type ConsoleAction } from './NowServing';
@@ -78,7 +79,7 @@ export function Console({ counter, onChangeCounter, onRelease, releasing }: Cons
     setPending(action);
     try {
       if (action === 'next') {
-        const after = await services.counters.callNext(counter.id, { completeCurrent: !!before });
+        const after = await services.counters.callNext(counter.id, { completeCurrent: !!before, expectCurrent: before?.id ?? null });
         const called = after.counter.current;
         const message = called
           ? before
@@ -101,14 +102,19 @@ export function Console({ counter, onChangeCounter, onRelease, releasing }: Cons
         await services.counters.callAgain(counter.id);
         announce(`${before?.number} called again.`);
       } else if (action === 'missed') {
-        await services.counters.missed(counter.id);
+        await services.counters.missed(counter.id, { expectCurrent: before?.id });
         announce(`${before?.number} marked missed. They can rejoin at the back of their queue.`);
       } else {
-        await services.counters.served(counter.id);
+        await services.counters.served(counter.id, { expectCurrent: before?.id });
         announce(`${before?.number} served.`);
       }
     } catch (error) {
-      toast({ message: errorMessage(error) });
+      const message =
+        isServiceError(error) && error.code === 'invalid_state'
+          ? 'Another screen on this counter acted first. Nothing changed here; this is the latest.'
+          : errorMessage(error);
+      toast({ message });
+      announce(message, { politeness: 'assertive' });
     } finally {
       inFlight.current = false;
       setPending(undefined);
@@ -169,7 +175,7 @@ export function Console({ counter, onChangeCounter, onRelease, releasing }: Cons
           <Button size="sm" variant="ghost" onClick={onChangeCounter}>
             Change counter
           </Button>
-          <Button size="sm" variant="ghost" onClick={onRelease} loading={releasing}>
+          <Button size="sm" variant="ghost" onClick={onRelease} loading={releasing} disabled={offline}>
             Hand back counter
           </Button>
         </div>
@@ -196,7 +202,7 @@ export function Console({ counter, onChangeCounter, onRelease, releasing }: Cons
           <div className="grid gap-3 md:grid-cols-2 lg:col-span-5 lg:grid-cols-1">
             <UpNextPanel view={live.data} now={now} />
             <QueuesPanel view={live.data} />
-            <ServicePanel view={live.data} pending={servicePending} onChange={setService} />
+            <ServicePanel view={live.data} pending={servicePending} offline={offline} onChange={setService} />
             <SpeakerPanel view={live.data} now={now} />
           </div>
         </div>

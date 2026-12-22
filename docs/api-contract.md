@@ -111,11 +111,11 @@ Every action returns the fresh `ConsoleView`. Actions on a counter the caller do
 | GET | `/counters/:id/console` | `ConsoleView`. Live: `console.updated` |
 | POST | `/counters/:id/claim` | One counter per attendant: claiming another hands back the first. Errors: `counter_taken`, `counter_busy` (the first still has a student called) |
 | POST | `/counters/:id/release` | Errors: `counter_busy` while a student is called there |
-| POST | `/counters/:id/call-next` | Body `{completeCurrent: boolean}`. With true, the current ticket is marked served first, atomically. The server applies the 2:1 rule. Allowed while the queue is closed (those already waiting are still served). If no one is waiting, the current ticket is still served and no one is called. Errors: `queue_paused`, `queues_empty` (nothing to serve or call), `counter_busy` (a student is called and `completeCurrent` is false) |
+| POST | `/counters/:id/call-next` | Body `{completeCurrent: boolean, expectCurrent?: string or null}`. `expectCurrent` is the ticket id the screen showed as current (`null` = none); if it no longer matches, `409 invalid_state` and nothing changes (two screens on one counter). With true, the current ticket is marked served first, atomically. The server applies the 2:1 rule. Allowed while the queue is closed (those already waiting are still served). If no one is waiting, the current ticket is still served and no one is called. Errors: `queue_paused`, `queues_empty` (nothing to serve or call), `counter_busy` (a student is called and `completeCurrent` is false) |
 | POST | `/counters/:id/call-next/undo` | Within 8 s (`callNextUndoMs`) and before any call-again: the called ticket goes back to waiting in its old place, the previous ticket returns to `called`, and the streak is restored. Errors: `undo_expired` |
 | POST | `/counters/:id/call-again` | Increments `callCount` and re-announces. Errors: `invalid_state` (no one called) |
-| POST | `/counters/:id/served` | Marks the current ticket served without calling the next |
-| POST | `/counters/:id/missed` | Allowed if `callCount >= 2` or 120 s since the first call, else `409 too_early` |
+| POST | `/counters/:id/served` | Marks the current ticket served without calling the next. Optional body `{expectCurrent}` as for call-next |
+| POST | `/counters/:id/missed` | Allowed if `callCount >= 2` or 120 s since the first call, else `409 too_early`. Optional body `{expectCurrent}` as for call-next |
 
 ### Staff queues and service controls
 | Method | Path | Role | Notes |

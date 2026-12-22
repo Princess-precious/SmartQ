@@ -108,13 +108,17 @@ export interface CounterService {
    * With `completeCurrent`, the current student is marked served first, in the same step.
    * Errors: `queue_paused`, `queues_empty`, `counter_not_open`, `counter_busy`.
    */
-  callNext(counterId: string, options: { completeCurrent: boolean }): Promise<ConsoleView>;
+  /**
+   * `expectCurrent`: the ticket id the client saw as current (`null` for none). If it has changed
+   * (another tab or device acted first) the call fails with `invalid_state` and nothing happens.
+   */
+  callNext(counterId: string, options: { completeCurrent: boolean; expectCurrent?: string | null }): Promise<ConsoleView>;
   /** Undo the last "Served · call next" within `RULES.callNextUndoMs`. Errors: `undo_expired`. */
   undoCallNext(counterId: string): Promise<ConsoleView>;
   callAgain(counterId: string): Promise<ConsoleView>;
-  served(counterId: string): Promise<ConsoleView>;
+  served(counterId: string, options?: { expectCurrent?: string }): Promise<ConsoleView>;
   /** Errors: `too_early` before a second call or `RULES.missedAfterSeconds`. */
-  missed(counterId: string): Promise<ConsoleView>;
+  missed(counterId: string, options?: { expectCurrent?: string }): Promise<ConsoleView>;
 }
 
 export interface StaffQueueService {
