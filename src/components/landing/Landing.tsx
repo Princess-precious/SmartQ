@@ -1,5 +1,6 @@
 'use client';
 
+import { homeFor, isStaff } from '@/lib/roles';
 import { FocusPage } from '@/components/student/templates';
 import { ButtonLink } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Feedback';
@@ -27,8 +28,16 @@ export function Landing() {
     (current.data?.ticket.status === 'waiting' || current.data?.ticket.status === 'called');
   const closed = service.status === 'ready' && service.data.state === 'closed';
 
+  const staff = me.status === 'ready' && me.data && isStaff(me.data.role) ? me.data : undefined;
+
   let actions;
-  if (me.status === 'loading' || (signedIn && current.status === 'loading')) {
+  if (staff) {
+    actions = (
+      <ButtonLink href={homeFor(staff.role)} size="lg" fullWidth>
+        {staff.role === 'attendant' ? 'Go to the serving console' : 'Go to staff tools'}
+      </ButtonLink>
+    );
+  } else if (me.status === 'loading' || (signedIn && current.status === 'loading')) {
     actions = <Skeleton className="h-13" />;
   } else if (active) {
     actions = <ButtonLink href="/ticket" size="lg" fullWidth>View your ticket</ButtonLink>;

@@ -14,6 +14,11 @@ import { initials } from '@/lib/format';
 import type {
   ApplicationService,
   AuthService,
+  CounterService,
+  DeviceService,
+  ServiceControlService,
+  StaffAuthService,
+  StaffQueueService,
   PriorityCodeService,
   QueueStatusService,
   Services,
@@ -21,6 +26,20 @@ import type {
 } from '@/services/contracts';
 import { ServiceError, type ServiceErrorCode } from '@/services/errors';
 import type { MockDb, TicketRecord } from './db';
+import {
+  announce,
+  callAgain,
+  callNext,
+  claimCounter,
+  consoleView,
+  counterView,
+  markMissed,
+  markServed,
+  queuePage,
+  releaseCounter,
+  retryAnnouncement,
+  undoCallNext,
+} from './counters';
 import { createDevControls } from './dev';
 import { Feed } from './feed';
 import { Connection, roundTrip, sleep, uploadRate } from './network';
@@ -41,6 +60,10 @@ const CODE_ERRORS: Record<Exclude<CodeCheck, { ok: true }>['reason'], ServiceErr
 };
 
 function meFrom(db: MockDb, id: string | null): Me | null {
+  const staff = id ? db.staff.find((s) => s.id === id) : undefined;
+  if (staff) {
+    return { id: staff.id, role: staff.role, name: staff.name, initials: initials(staff.name), email: staff.email };
+  }
   const student = id ? db.students.find((s) => s.id === id) : undefined;
   if (!student) return null;
   return {
@@ -379,8 +402,129 @@ export function createMockServices(options: { dev: boolean }): Services {
     },
   };
 
+  const requireStaff = (roles: readonly ('attendant' | 'admin')[]): string => {
+    const id = sessionUserId();
+    if (!id) throw new ServiceError('unauthorized');
+    const staff = store.get().staff.find((s) => s.id === id);
+    if (!staff || !roles.includes(staff.role)) throw new ServiceError('forbidden');
+    return id;
+  };
+  const attendantOnly = ['attendant'] as const;
+  const anyStaff = ['attendant', 'admin'] as const;
+
+  const staffAuth: StaffAuthService = {
+    async signIn({ email, password }) {
+      await roundTrip(store);
+      const key = email.trim().toLowerCase();
+      const staff = store.get().staff.find((s) => s.email.toLowerCase() === key);
+      if (!staff || staff.password !== password) throw new ServiceError('invalid_credentials');
+      setSession(staff.id, 'browser');
+      return meFrom(store.get(), staff.id) as Me;
+    },
+  };
+
+  /** Run a counter action as the signed-in attendant and return the fresh console view. */
+  const act = async (
+    counterId: string,
+    change: (db: MockDb, staffId: string, now: Date) => void,
+  ) => {
+    await roundTrip(store);
+    const staffId = requireStaff(attendantOnly);
+    const now = new Date();
+    store.update((db) => change(db, staffId, now));
+    return consoleView(store.get(), counterId, now);
+  };
+
+  const counters: CounterService = {
+    async list() {
+      await roundTrip(store);
+      requireStaff(anyStaff);
+      const db = store.get();
+      return db.counters.map((c) => counterView(db, c));
+    },
+    watchList(listener) {
+      return feed.watch((db) => db.counters.map((c) => counterView(db, c)), listener);
+    },
+    async claim(counterId) {
+      await roundTrip(store);
+      const staffId = requireStaff(attendantOnly);
+      store.update((db) => claimCounter(db, counterId, staffId));
+      const db = store.get();
+      return counterView(db, db.counters.find((c) => c.id === counterId) as NonNullable<MockDb['counters'][number]>);
+    },
+    async release(counterId) {
+      await roundTrip(store);
+      const staffId = requireStaff(attendantOnly);
+      store.update((db) => releaseCounter(db, counterId, staffId));
+    },
+    watchConsole(counterId, listener) {
+      return feed.watch((db, now) => consoleView(db, counterId, now), listener);
+    },
+    callNext: (id, { completeCurrent }) =>
+      act(id, (db, staffId, now) => callNext(db, id, staffId, completeCurrent, now)),
+    undoCallNext: (id) => act(id, (db, staffId, now) => undoCallNext(db, id, staffId, now)),
+    callAgain: (id) => act(id, (db, staffId, now) => callAgain(db, id, staffId, now)),
+    served: (id) => act(id, (db, staffId, now) => markServed(db, id, staffId, now)),
+    missed: (id) => act(id, (db, staffId, now) => markMissed(db, id, staffId, now)),
+  };
+
+  const staffQueue: StaffQueueService = {
+    watchPage({ kind, offset, limit }, listener) {
+      return feed.watch((db) => queuePage(db, kind, offset, limit), listener);
+    },
+  };
+
+  const setServiceState = async (state: MockDb['service']['state'], allowedFrom: readonly MockDb['service']['state'][]) => {
+    await roundTrip(store);
+    requireStaff(anyStaff);
+    store.update((db) => {
+      if (!allowedFrom.includes(db.service.state)) throw new ServiceError('invalid_state');
+      db.service.state = state;
+    });
+  };
+
+  const serviceControl: ServiceControlService = {
+    pause: () => setServiceState('paused', ['open']),
+    resume: () => setServiceState('open', ['paused']),
+    close: () => setServiceState('closed', ['open', 'paused']),
+    open: () => setServiceState('open', ['closed']),
+  };
+
+  const devices: DeviceService = {
+    watchSpeaker(listener) {
+      return feed.watch((db) => ({ ...db.speaker }), listener);
+    },
+    async testAnnouncement(counterId) {
+      await roundTrip(store);
+      requireStaff(anyStaff);
+      const now = new Date();
+      let result: ReturnType<typeof announce> | undefined;
+      store.update((db) => {
+        const counter = db.counters.find((c) => c.id === counterId);
+        if (!counter) throw new ServiceError('not_found');
+        result = announce(db, counter, '', 'test', now);
+      });
+      return result as ReturnType<typeof announce>;
+    },
+    async retryAnnouncement(id) {
+      await roundTrip(store);
+      requireStaff(anyStaff);
+      const now = new Date();
+      let result: ReturnType<typeof announce> | undefined;
+      store.update((db) => {
+        result = retryAnnouncement(db, id, now);
+      });
+      return result as ReturnType<typeof announce>;
+    },
+  };
+
   return {
     auth,
+    staffAuth,
+    counters,
+    staffQueue,
+    serviceControl,
+    devices,
     queue,
     tickets,
     applications,

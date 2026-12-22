@@ -24,7 +24,15 @@ export type ServiceErrorCode =
   | 'upload_failed'
   | 'application_incomplete'
   | 'invalid_state'
-  | 'not_found';
+  | 'not_found'
+  | 'forbidden'
+  | 'queue_paused'
+  | 'queues_empty'
+  | 'counter_not_open'
+  | 'counter_taken'
+  | 'counter_busy'
+  | 'too_early'
+  | 'undo_expired';
 
 export class ServiceError extends Error {
   constructor(

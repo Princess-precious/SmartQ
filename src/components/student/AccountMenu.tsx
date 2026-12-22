@@ -6,13 +6,14 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import type { Me } from '@/domain/types';
 import { cn } from '@/lib/cn';
+import { isStaff } from '@/lib/roles';
 import { errorMessage } from '@/services/errorCopy';
 import { useServices } from '@/services/react';
 
 const itemClasses =
   'flex h-11 w-full items-center rounded-sm px-3 text-left text-body text-fg hover:bg-surface-hover focus-visible:bg-surface-hover';
 
-/** Initials avatar that opens who-am-I, priority access and sign out. */
+/** Initials avatar that opens who-am-I, the student's own links (not for staff) and sign out. */
 export function AccountMenu({ me }: { me: Me }) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
@@ -22,6 +23,7 @@ export function AccountMenu({ me }: { me: Me }) {
   const toast = useToast();
   const services = useServices();
   const [signingOut, setSigningOut] = useState(false);
+  const staff = isStaff(me.role);
 
   useEffect(() => {
     if (!open) return;
@@ -83,14 +85,23 @@ export function AccountMenu({ me }: { me: Me }) {
             {me.name}
           </p>
           {me.matricNumber ? <p className="tabular text-micro text-fg-subtle">{me.matricNumber}</p> : null}
+          {staff ? (
+            <p className="text-micro text-fg-subtle">
+              {me.role === 'admin' ? 'Administrator' : 'Attendant'} · {me.email}
+            </p>
+          ) : null}
         </div>
         <div className="border-t border-border pt-1.5">
-          <Link role="menuitem" href="/ticket" className={itemClasses} onClick={() => setOpen(false)}>
-            My ticket
-          </Link>
-          <Link role="menuitem" href="/priority" className={itemClasses} onClick={() => setOpen(false)}>
-            Priority access
-          </Link>
+          {staff ? null : (
+            <>
+              <Link role="menuitem" href="/ticket" className={itemClasses} onClick={() => setOpen(false)}>
+                My ticket
+              </Link>
+              <Link role="menuitem" href="/priority" className={itemClasses} onClick={() => setOpen(false)}>
+                Priority access
+              </Link>
+            </>
+          )}
           <button
             role="menuitem"
             type="button"
@@ -99,7 +110,7 @@ export function AccountMenu({ me }: { me: Me }) {
             onClick={async () => {
               setSigningOut(true);
               // Leave first, so a guarded page doesn't bounce to sign-in.
-              router.replace('/');
+              router.replace(staff ? '/staff/sign-in' : '/');
               try {
                 await services.auth.signOut();
                 setOpen(false);

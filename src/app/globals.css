@@ -283,6 +283,16 @@
     transform: translateY(100%);
   }
 }
+@media (width >= 48rem) {
+  .sq-side:not([open]) {
+    transform: translateX(100%);
+  }
+  @starting-style {
+    .sq-side[open] {
+      transform: translateX(100%);
+    }
+  }
+}
 .sq-dialog::backdrop {
   background: var(--scrim);
   opacity: 1;

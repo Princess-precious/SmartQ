@@ -31,20 +31,27 @@ interface Position {           // student's live position
   eta: { minMinutes: number; maxMinutes: number } | { paused: true };
   computedAt: string;
 }
-interface StaffTicketView {    // NEVER contains category, description or evidence
+interface StaffTicketView {    // NEVER contains category, description, impact, evidence or studentId
   id: string; number: string; queue: QueueKind; status: TicketStatus;
-  studentName: string; joinedAt: string; callCount: number; lastCalledAt?: string;
-  counterId?: string; version: number;
+  studentName: string; joinedAt: string; callCount: number;
+  firstCalledAt?: string; lastCalledAt?: string; counterLabel?: string;
 }
-interface ServiceSnapshot {
-  state: ServiceState; opensAt?: string; closesAt?: string;
-  counters: { id: string; label: string; open: boolean; attendantName?: string; currentTicketId?: string }[];
+interface Counter {
+  id: string; label: string; open: boolean;
+  attendant?: { id: string; name: string };   // set when a person has claimed it
+  current?: StaffTicketView;                    // the student called here, while still `called`
+}
+interface ConsoleView {          // one live view for the serving console
+  counter: Counter;
+  upNext: StaffTicketView[];     // first 3 in calling order (2:1 applied)
   waiting: { general: number; priority: number };
-  priorityStreak: number;            // 0..2, consecutive priority calls
-  avgServiceSeconds: number;         // rolling mean, last 20
-  nextInCallingOrder: StaffTicketView[]; // first 5
-  version: number; updatedAt: string;
+  priorityStreak: number; priorityStreakLimit: number;   // 0..2 of 2
+  serviceState: ServiceState; openCounters: number;
+  speaker: SpeakerStatus;
+  undo?: { calledTicketId: string; calledNumber: string; previousNumber?: string; at: string };
+  updatedAt: string;
 }
+interface QueuePage { kind: QueueKind | 'order'; items: StaffTicketView[]; offset: number; total: number; }
 
 type ApplicationStatus = 'draft' | 'submitted' | 'more_info' | 'approved' | 'rejected' | 'revoked';
 type SupportCategory = 'health' | 'disability' | 'mobility' | 'other';
@@ -60,6 +67,9 @@ interface Application {
 }
 interface PriorityCode { code: string; studentId: string; applicationId: string; issuedAt: string; validUntil: string | null; status: 'active' | 'revoked' | 'expired'; revokedReason?: string; lastUsedAt?: string; }
 
+type SpeakerState = 'online' | 'offline' | 'failing';   // failing: heartbeats arrive but playback fails
+interface SpeakerStatus { state: SpeakerState; lastSeenAt?: string; history: { id: string; at: string; text: string; counterLabel: string; kind: 'call' | 'call_again' | 'test' | 'retry'; delivered: boolean }[] }  // newest first, ≤ 20
+// The mock serves one speaker as SpeakerStatus. The fuller Device/Announcement shapes below are for several devices.
 type DeviceStatus = 'online' | 'offline';
 interface Announcement { id: string; ticketNumber: string; counterLabel: string; status: 'pending' | 'played' | 'failed'; failureReason?: 'audio_error' | 'busy' | 'timeout' | 'offline'; createdAt: string; }
 interface Device { id: string; name: string; status: DeviceStatus; lastHeartbeatAt?: string; rssi?: number; firmware?: string; lastAnnouncement?: Announcement; }
@@ -71,7 +81,7 @@ interface Device { id: string; name: string; status: DeviceStatus; lastHeartbeat
 | Method | Path | Role | Notes |
 |---|---|---|---|
 | POST | `/auth/students/register` | — | `{name, matricNumber, email, password}` → 201. Errors: `matric_taken`, `email_taken`, `weak_password` |
-| POST | `/auth/sign-in` | — | `{identifier, password, audience: 'student'|'staff'}`. Errors: `invalid_credentials`, `wrong_audience` |
+| POST | `/auth/sign-in` | — | `{identifier, password, audience: 'student'|'staff'}`. Students use matric number or email; staff use their staff email. Errors: `invalid_credentials`, `wrong_audience` |
 | POST | `/auth/sign-out` | any | |
 | GET | `/me` | any | `{id, name, role, initials, counterId?}`, or 401 |
 
@@ -79,11 +89,9 @@ interface Device { id: string; name: string; status: DeviceStatus; lastHeartbeat
 | Method | Path | Role | Notes |
 |---|---|---|---|
 | GET | `/service` | public | Public subset for the landing page: `{state, opensAt, closesAt, waitingTotal, etaGeneral}` |
-| GET | `/service/snapshot` | attendant, admin | `ServiceSnapshot` |
 | POST | `/service/state` | attendant | `{state: 'open'|'paused'|'closed'}`. Closing does not cancel tickets |
 | POST | `/service/end` | attendant | Cancels all waiting tickets with `queue_closed`. Body `{confirmWaitingCount}` must match, else `409 count_changed` |
 | GET | `/queues/:kind/tickets?cursor&limit=50` | attendant | `StaffTicketView[]` in queue order, cursor-paginated |
-| GET | `/queues/calling-order?cursor&limit=50` | attendant | Merged order after the 2:1 rule |
 
 ### Tickets (student)
 | Method | Path | Role | Notes |
@@ -94,14 +102,27 @@ interface Device { id: string; name: string; status: DeviceStatus; lastHeartbeat
 | POST | `/tickets/:id/dismiss` | student | Only from `served`, `missed` or `cancelled`. Clears the finished ticket so `/tickets/current` returns 204 |
 | POST | `/tickets/:id/rejoin` | student | Only from `missed` or `cancelled`. Creates a new ticket at the back of the same queue |
 
-### Counter actions (attendant)
+### Counters (attendant)
+Every action returns the fresh `ConsoleView`. Actions on a counter the caller doesn't hold fail with `counter_taken` (someone else holds it) or `counter_not_open` (no one does).
+
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/counters/:id/open` · `/close` | Claim or release a counter |
-| POST | `/counters/:id/call-next` | Body `{completeCurrent: boolean}`. If true, marks the current ticket served first, atomically. Server applies the 2:1 rule. Errors: `queue_paused`, `queues_empty`, `counter_not_open` |
-| POST | `/counters/:id/call-again` | Increments `callCount` and re-announces |
+| GET | `/counters` | `Counter[]` (attendant, admin) |
+| GET | `/counters/:id/console` | `ConsoleView`. Live: `console.updated` |
+| POST | `/counters/:id/claim` | One counter per attendant: claiming another hands back the first. Errors: `counter_taken`, `counter_busy` (the first still has a student called) |
+| POST | `/counters/:id/release` | Errors: `counter_busy` while a student is called there |
+| POST | `/counters/:id/call-next` | Body `{completeCurrent: boolean}`. With true, the current ticket is marked served first, atomically. The server applies the 2:1 rule. Allowed while the queue is closed (those already waiting are still served). If no one is waiting, the current ticket is still served and no one is called. Errors: `queue_paused`, `queues_empty` (nothing to serve or call), `counter_busy` (a student is called and `completeCurrent` is false) |
+| POST | `/counters/:id/call-next/undo` | Within 8 s (`callNextUndoMs`) and before any call-again: the called ticket goes back to waiting in its old place, the previous ticket returns to `called`, and the streak is restored. Errors: `undo_expired` |
+| POST | `/counters/:id/call-again` | Increments `callCount` and re-announces. Errors: `invalid_state` (no one called) |
 | POST | `/counters/:id/served` | Marks the current ticket served without calling the next |
 | POST | `/counters/:id/missed` | Allowed if `callCount >= 2` or 120 s since the first call, else `409 too_early` |
+
+### Staff queues and service controls
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/queues/:kind?offset&limit=50` | attendant, admin | `kind` is `general`, `priority` or `order` (calling order). `QueuePage`; an offset past the end is clamped |
+| POST | `/service/pause` · `/resume` | attendant, admin | Pause from open; resume from paused. Else `invalid_state` |
+| POST | `/service/close` · `/open` | attendant, admin | Close stops new joins; those waiting are still served. Open reopens after closing |
 
 ### Applications
 | Method | Path | Role | Notes |
@@ -132,7 +153,7 @@ interface Device { id: string; name: string; status: DeviceStatus; lastHeartbeat
 | GET | `/devices` | attendant, admin | `Device[]` |
 | GET | `/devices/:id/announcements?limit=20` | attendant | |
 | POST | `/devices/:id/test` | attendant | Plays "This is a test of the SmartQ speaker." |
-| POST | `/announcements/:id/retry` | attendant | |
+| POST | `/announcements/:id/retry` | attendant | Replays the text as a new history entry (`kind: retry`); does not change `callCount`. Errors: `not_found` |
 
 ## 3. Live events (Server-Sent Events)
 
@@ -141,9 +162,10 @@ interface Device { id: string; name: string; status: DeviceStatus; lastHeartbeat
 | Event | Audience | Payload |
 |---|---|---|
 | `ticket.updated` | owning student, staff | `Ticket` (student) / `StaffTicketView` (staff) |
+| `console.updated` | the attendant holding the counter | `ConsoleView` |
 | `ticket.called` | owning student, staff | `{ticketId, number, counterLabel, callCount, at}` |
 | `position.updated` | owning student | `Position`, sent at most every 5 s and immediately when crossing the "almost" threshold |
-| `service.updated` | everyone | Public subset for students, `ServiceSnapshot` for staff |
+| `service.updated` | everyone | Public subset for students; staff get `console.updated` instead |
 | `application.updated` | owning student, admins | `{id, status, version}` (the client refetches) |
 | `priority_code.updated` | owning student, admins | `PriorityCode` |
 | `device.updated` | staff | `Device` |

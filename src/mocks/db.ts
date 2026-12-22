@@ -1,7 +1,9 @@
 import type {
+  Announcement,
   Application,
   PriorityCode,
   ServiceState,
+  SpeakerState,
   Ticket,
 } from '@/domain/types';
 import type { DevDataSize, DevNetworkMode } from '@/services/contracts';
@@ -23,12 +25,30 @@ export interface TicketRecord extends Ticket {
   dismissed?: boolean;
 }
 
+export interface StaffRecord {
+  id: string;
+  name: string;
+  email: string;
+  role: 'attendant' | 'admin';
+  /** Mock only. */
+  password: string;
+}
+
 export interface CounterRecord {
   id: string;
   label: string;
   open: boolean;
-  /** Who runs it: the simulator, or a real attendant in another tab. */
-  staffedBy: 'simulator' | 'attendant';
+  /** Served by the simulator whenever no attendant has claimed it. */
+  simulated: boolean;
+  /** Staff id of the attendant who claimed it. The simulator leaves claimed counters alone. */
+  claimedBy?: string;
+  /** Last "Served · call next", kept so it can be undone. */
+  lastCall?: {
+    calledTicketId: string;
+    previousTicketId?: string;
+    previousStreak: number;
+    at: number;
+  };
   currentTicketId?: string;
   /** Epoch ms when the simulated service of the current ticket ends. */
   busyUntil?: number;
@@ -37,7 +57,7 @@ export interface CounterRecord {
 }
 
 export interface MockDb {
-  schema: 1;
+  schema: 2;
   version: number;
   /** Last issued daily ticket number. */
   sequence: number;
@@ -50,6 +70,8 @@ export interface MockDb {
   };
   counters: CounterRecord[];
   students: StudentRecord[];
+  staff: StaffRecord[];
+  speaker: { state: SpeakerState; lastSeenAt: string; history: Announcement[] };
   tickets: TicketRecord[];
   applications: Application[];
   codes: PriorityCode[];

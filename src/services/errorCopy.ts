@@ -26,6 +26,14 @@ const COPY: Record<ServiceErrorCode, string> = {
   application_incomplete: 'Some details are missing. Complete the highlighted steps.',
   invalid_state: 'This changed while you were looking at it. We’ve refreshed the page.',
   not_found: "We couldn't find that. It may have been removed.",
+  forbidden: "This page is for a different role. Sign in with the right account.",
+  queue_paused: 'The queue is paused. Resume it to call the next student.',
+  queues_empty: 'No one is waiting in either queue.',
+  counter_not_open: 'Open your counter before calling.',
+  counter_taken: 'Another attendant is already running this counter. Choose a different one.',
+  counter_busy: 'Finish the current student first: mark them served or missed.',
+  too_early: `You can mark a student missed after calling again, or ${RULES.missedAfterSeconds / 60} minutes after the first call.`,
+  undo_expired: 'Too late to undo. The next student has already been called.',
 };
 
 export function errorMessage(error: unknown): string {

@@ -13,10 +13,15 @@ import { onSessionChange, sessionUserId, setSession } from './session';
 import { isPersona, issueTicket } from './simulate';
 import type { MockStore } from './store';
 
-/** Forced calls go to the attendant counter, which the simulator never touches. */
-function forcedCounter(db: MockDb): CounterRecord {
-  const counter = db.counters.find((c) => c.staffedBy === 'attendant') ?? db.counters[0];
+/**
+ * Forced calls go to a counter no attendant holds: an idle unsimulated one if
+ * possible, else a simulated one held busy long enough to look at the screen.
+ */
+function forcedCounter(db: MockDb, now: Date): CounterRecord {
+  const free = db.counters.filter((c) => !c.claimedBy);
+  const counter = free.find((c) => !c.simulated) ?? free[0] ?? db.counters[0];
   if (!counter) throw new Error('Mock has no counters');
+  if (counter.simulated && !counter.claimedBy) counter.busyUntil = now.getTime() + 10 * 60_000;
   return counter;
 }
 
@@ -107,7 +112,7 @@ function applyTicketState(db: MockDb, studentId: string, state: DevTicketState, 
       return;
   }
 
-  const counter = forcedCounter(db);
+  const counter = forcedCounter(db, now);
   const firstCall = state === 'called' ? now : earlier(150);
   step(ticket, { type: 'call', counterLabel: counter.label }, firstCall);
   counter.currentTicketId = ticket.id;
@@ -203,12 +208,13 @@ export function createDevControls(store: MockStore): DevControls {
       dataSize: db.dev.dataSize,
       clockSpeed: db.dev.clockSpeed,
       waiting: { general: waitingIn(db, 'general').length, priority: waitingIn(db, 'priority').length },
+      speaker: db.speaker.state,
     };
   };
 
   const withPersona = (change: (db: MockDb, studentId: string, now: Date) => void) => {
     const studentId = sessionUserId();
-    if (!studentId) return;
+    if (!studentId || !store.get().students.some((s) => s.id === studentId)) return;
     store.update((db) => change(db, studentId, new Date()));
   };
 
@@ -245,6 +251,11 @@ export function createDevControls(store: MockStore): DevControls {
     setClockSpeed: (speed) =>
       store.update((db) => {
         db.dev.clockSpeed = speed;
+      }),
+    setSpeaker: (state) =>
+      store.update((db) => {
+        db.speaker.state = state;
+        if (state !== 'offline') db.speaker.lastSeenAt = new Date().toISOString();
       }),
     reset: () => store.replace(seedDb('normal')),
   };

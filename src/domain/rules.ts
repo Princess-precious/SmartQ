@@ -25,6 +25,10 @@ export const RULES = {
   leaveUndoMs: 5000,
   /** Extra time the server allows past the undo window, for the request in flight. */
   leaveUndoGraceMs: 3000,
+  /** Window in which an attendant can undo "Served · call next". */
+  callNextUndoMs: 8000,
+  /** Announcements kept in the speaker history. */
+  speakerHistory: 20,
   /** Evidence upload limits. */
   maxEvidenceFiles: 5,
   maxEvidenceBytes: 10 * 1024 * 1024,

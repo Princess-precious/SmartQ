@@ -7,6 +7,7 @@ import { FormPage } from '@/components/student/templates';
 import { Banner } from '@/components/ui/Banner';
 import { Button } from '@/components/ui/Button';
 import { PasswordInput, TextInput } from '@/components/ui/Field';
+import { homeFor } from '@/lib/roles';
 import { safeNext } from '@/lib/safeNext';
 import { errorMessage } from '@/services/errorCopy';
 import { isServiceError } from '@/services/errors';
@@ -16,11 +17,11 @@ function useNext() {
   const next = safeNext(useSearchParams().get('next'));
   const me = useMe();
   const router = useRouter();
-  // Already signed in (another tab, or the back button): carry on.
-  const signedIn = me.status === 'ready' && !!me.data;
+  // Already signed in (another tab, or the back button): carry on. Staff go to their own area.
+  const role = me.status === 'ready' ? me.data?.role : undefined;
   useEffect(() => {
-    if (signedIn) router.replace(next);
-  }, [signedIn, next, router]);
+    if (role) router.replace(role === 'student' ? next : homeFor(role));
+  }, [role, next, router]);
   return next;
 }
 

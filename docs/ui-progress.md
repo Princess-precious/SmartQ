@@ -201,3 +201,143 @@ Staff actions a student experiences (being called, served, missed; an applicatio
 **Noted, not changed**
 - The Join intro gives the general-queue wait even when Priority is selected.
 - Next keeps the previous route mounted but hidden, so the DOM briefly holds two account menus. The hidden one is `display:none` and unreachable.
+
+## Attendant A1: service layer and mock (done)
+Plan: `docs/plan-attendant.md`, approved with the recommended answers.
+
+- **Types (`src/domain/types.ts`):** `StaffTicketView` (has no medical or application fields; a test checks this), `Counter`, `ConsoleView`, `QueuePage`, `SpeakerStatus`, `Announcement`.
+- **Contracts:** `StaffAuthService`, `CounterService` (claim, release, callNext with completeCurrent, undoCallNext, callAgain, served, missed, watchConsole), `StaffQueueService`, `ServiceControlService`, `DeviceService`.
+- **Mock:**
+  - The counter logic is in pure functions in `src/mocks/counters.ts`, with 22 tests.
+  - Any free counter can be claimed. Claiming counter 1 or 2 takes it from the simulator; releasing it gives it back.
+  - One counter per attendant.
+  - Call next follows the 2:1 rule and announces the call; if the speaker is offline or failing, the announcement is recorded as not delivered.
+  - Undo is allowed within 8 s, but not after a call-again.
+  - Calling is blocked while the queue is paused, but continues after closing.
+  - Missed is refused until a second call or 2 minutes.
+  - A student who leaves while called stops being current.
+- **Seed:** attendants Emmanuel Okon and Amina Yusuf and administrator Grace Udo, all on the test password; a speaker with a 30 s heartbeat. Schema bumped to 2, so saved mock data is reseeded once.
+- **Dev panel:** separate Student and Staff rows; a Speaker control (online, failing, offline). Forced ticket states now use a counter no attendant holds.
+- **Contract:** the counters, console, queues and service-control endpoints are documented, along with the errors and the undo rule.
+- **New rules:** `callNextUndoMs` 8000 and `speakerHistory` 20.
+
+**Not verified:** no attendant UI yet, so nothing is visible in the browser beyond the dev panel. Known gap for A2: a staff account on a student page sees a skeleton forever (`RequireStudent` waits for a student). A2 adds role routing.
+
+## Attendant A2: staff shell, sign in, choose counter (done)
+- **Staff shell (T5), `src/components/staff/StaffShell.tsx`:** a 64 px top bar on the shell colour with the wordmark, area name, tabs and context ("Counter 3"), connection status and account menu. On large screens the tabs sit in the bar; below `lg` they move to a second row.
+- **`RequireStaff` guard:** signed out goes to `/staff/sign-in?next=`; the wrong role goes to `/denied`.
+- **Role routing (`src/lib/roles.ts`, tested):**
+  - Each role has a home: `/` for students, `/attendant` for attendants, `/admin` for administrators.
+  - Staff on student pages, and on the student sign-in or register pages, are sent to their home.
+  - The landing page shows staff "Go to the serving console".
+  - `next` only works inside the role's own area.
+- **`/staff/sign-in` (T9):** a paper card on ink with staff email and password. Missing fields move focus to the first one. If a student account is used, the message points to the student sign-in. A student who is already signed in gets a note that this browser will switch accounts. An attendant who is already signed in is passed straight on.
+- **`/attendant`:**
+  - A "Choose your counter" panel: a drawer 480 px wide from `md`, a bottom sheet on phones (new `side` variant of Dialog). Counters show Free, Taken by Name (shown but not selectable), or You.
+  - On first visit it can't be dismissed and offers Sign out.
+  - After choosing, focus moves to the counter heading.
+  - A placeholder card offers Change counter and Hand back counter until A3.
+- **`/admin`:** placeholder until the admin side is built.
+- **Account menu:** for staff it shows role and email instead of the student links, and signing out goes to staff sign in.
+- **Denied page:** wording is now about staff roles, with a Staff sign in button.
+
+**Bug fixed:** a Dialog opened while Next kept its route hidden stayed open but not modal; it appeared halfway down the page and the page behind wasn't inert. Dialog now reopens as a modal when shown and closes on cleanup.
+
+**Verified:**
+- At 1024 px:
+  - signed-out redirect to staff sign in;
+  - a student's credentials refused with clear copy;
+  - attendant sign in, then the drawer, choosing a counter by keyboard, and focus on the heading.
+- In a second tab as Amina: Counter 3 shown as taken by Emmanuel Okon; claimed Counter 1 at 375 px with no sideways scroll; handed it back.
+- Admin on `/attendant` goes to `/denied`; attendant on `/ticket` goes to `/attendant`; student on `/attendant` goes to `/denied`.
+
+**Not verified:** 768 and 1440 px; a screen reader. The Queues and Speaker tabs lead to pages that don't exist yet (A4, A5).
+
+## Attendant A3: serving console (done)
+`/attendant` is now the T6 console: on large screens the focal paper card takes 7 of 12 columns and the panels 5. Below `lg` the card is full width with the panels in 2 columns; below `md` everything is one column.
+
+- **Now serving card (`NowServing.tsx`):**
+  - With a student called: the ticket number as a large figure, the student's name, Priority marked with ◆ or General, the time of the call and a live elapsed timer, and "Called 1×" or "Called 2×".
+  - With no one called: "Ready to call", "Queue paused" or "Queue is empty", plus who is next.
+  - Banners for: paused; closed with students still waiting; and the speaker failing to announce the current number ("Call the number out").
+  - **ControlBar:** Again, the white circle "Served, call next 069" (or "Call next"), and Missed.
+  - Each disabled action gives its reason: offline, paused, no one waiting, or "Available in 1:42, or after calling again".
+  - The action label is shown under the bar, with a "Mark served without calling next" link (also offered while paused).
+- **Panels (`ConsolePanels.tsx`):**
+  - **Up next:** QueueRows showing number, name, join time and minutes waited, and a priority marker. No category or reason ever appears.
+  - **Queues:** general and priority counts; the 2:1 streak as dash progress; "Next call goes to the general queue" when a general student is owed.
+  - **Service:** state, open counters, Pause or Resume. Close comes in A5.
+  - **Speaker:** state, heartbeat age, and the last announcement with Played or Not played.
+- **Shortcuts:** N (served and call next), A (call again), M (missed). They are shown on `md`+, ignored in fields and while a dialog is open, and only fire when the action is allowed.
+- **Undo:** toast after each call ("079 served. 068 called to counter 3.") with Undo, closing 2 s before the 8 s server window.
+- **Screen reader announcements:** results are polite; a speaker failure is assertive.
+- **Double press:** guarded synchronously, so two calls can't go out before the next render.
+- **New helpers:** `useNow` clock hook; `src/lib/staff.ts` for elapsed time, the missed rule and the shortcut check, with tests.
+- **Dev:** the DEV button sits bottom left on staff pages, so it no longer covers "Hand back counter".
+
+**Verified at 1440 px:**
+- N called priority 079 first; the streak showed 2 of 2 with "Next call goes to the general queue".
+- N again served 079 and called 068; Undo put 079 back at the counter and 068 back first in line, with the streak restored.
+- M early was ignored; A gave "Called 2×"; then M marked the student missed.
+- With the speaker failing, the red banner showed and the panel said Not played.
+- Pause disabled the primary with the reason shown; Resume worked.
+- 768 and 375 px laid out correctly with no sideways scroll.
+
+**Not verified:**
+- A screen reader.
+- The offline state on the console.
+- Two tabs pressing N at the same moment.
+- The design's shared-element animation (§6.3): the new number slides in instead.
+
+**Known limits:**
+- Undo can't take back a speaker announcement. The undone student briefly saw "It's your turn".
+- In the mock, the speaker heartbeat only updates in the tab running the simulator, and background tabs are throttled, so "Heartbeat 3:07 ago" can appear.
+
+## Attendant A4: queues list (done)
+- **`/attendant/queues` (T7):**
+  - Tabs: Calling order (the 2:1 rule applied), General and Priority, each with a live count.
+  - Rows show position, number, name, join time, minutes waited, and Priority ◆ or General. No category or reason is ever shown.
+  - Pages of 50: "Showing 51–100 of 288" with Previous and Next.
+  - It's read-only, and the copy says why: students are called from the console, in calling order.
+- **New `Tabs` component (`ui/Tabs.tsx`):** role=tablist with roving tabindex; arrow keys, Home and End.
+- **`useFlip` (`lib/useFlip.ts`):** live reorders glide over 200 ms and new rows fade up 8 px. Skipped under reduced motion.
+- **`AttendantFrame`:** guard and shell for the attendant's secondary pages, with "Counter n" in the top bar.
+
+**Fixed during review:**
+- Changing page swapped the list for a skeleton, which removed the pager and dropped keyboard focus. The old page now stays until the new one arrives.
+- Tab names read as "General286". A hidden comma now separates them.
+
+**Verified:**
+- At 1024 px with 300 waiting: the calling order alternated correctly (priority, priority, general), and the counts updated live as students joined.
+- Arrow keys switch tabs.
+- Next five times by keyboard reached "251–288 of 288" with focus kept, and Next disabled at the end.
+- 375 px with no sideways scroll.
+
+**Not verified:**
+- Watching the FLIP motion closely (rows reorder as the simulator calls students).
+- A screen reader.
+- Search, which T7 mentions, was left out: with 50 rows per page and the order fixed, it hasn't been needed. Can add if wanted.
+
+## Attendant A5: speaker page and queue controls (done)
+- **`/attendant/speaker`:**
+  - Paper card showing the state (Online / Connected, not playing / Offline), last heartbeat or last seen, and what to do when the speaker is down.
+  - "Send test announcement", which needs a counter.
+  - History of the last 20 announcements with Played or Not played. Failed calls have Replay, which hides once a later replay of the same call has played.
+- **Replay on the console:** the "couldn't announce" banner has a Replay button. Replaying doesn't count as calling the student again.
+- **Mock and service:** `devices.retryAnnouncement(id)` and the `retry` kind, with a unit test.
+- **Close and reopen the queue from the Service panel:**
+  - Close asks first: "No one new can join. The 12 students already waiting stay in line and are still served."
+  - Reopen needs no confirmation.
+
+**Fixed during review:**
+- A replayed call kept its Replay button.
+- At 375 px the history text was squeezed into a narrow column; the status now sits on its own line.
+
+**Verified (1024 and 375 px):**
+- Close: the dialog showed the right count, and N was ignored while it was open. After closing, the console banner showed.
+- Reopen brought back Pause.
+- Replay cleared the console banner.
+- Test with the speaker offline showed "Not played" and the offline guidance.
+- No sideways scroll at 375 px.
+
+**Not verified:** screen reader; 768 px (left for A6).

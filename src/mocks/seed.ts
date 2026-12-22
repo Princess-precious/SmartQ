@@ -2,19 +2,29 @@ import { generatePriorityCode } from '@/domain/priorityCode';
 import type { Application, PriorityCode, QueueKind } from '@/domain/types';
 import { createId } from '@/lib/id';
 import type { DevDataSize, DevPersona } from '@/services/contracts';
-import type { MockDb, StudentRecord, TicketRecord } from './db';
+import type { MockDb, StaffRecord, StudentRecord, TicketRecord } from './db';
 
 /** Test password for every seeded account. Mock data only. */
 export const DEMO_PASSWORD = 'queue-demo-2026';
 
 export const PERSONAS: readonly DevPersona[] = [
-  { id: 'stu_ada', label: 'Ada Nwosu', description: 'General student, no application' },
-  { id: 'stu_ibrahim', label: 'Ibrahim Bello', description: 'Approved priority code' },
+  { id: 'stu_ada', label: 'Ada Nwosu', description: 'General student, no application', role: 'student' },
+  { id: 'stu_ibrahim', label: 'Ibrahim Bello', description: 'Approved priority code', role: 'student' },
   {
     id: 'stu_chidinma',
     label: 'Chidinma Oluwaseun-Adebayo Okonkwo-Eze',
     description: 'Long name, application needs more information',
+    role: 'student',
   },
+  { id: 'stf_okon', label: 'Emmanuel Okon', description: 'Attendant', role: 'attendant' },
+  { id: 'stf_yusuf', label: 'Amina Yusuf', description: 'Attendant', role: 'attendant' },
+  { id: 'adm_udo', label: 'Grace Udo', description: 'Administrator', role: 'admin' },
+];
+
+const STAFF: StaffRecord[] = [
+  { id: 'stf_okon', name: 'Emmanuel Okon', email: 'e.okon@clifforduni.edu.ng', role: 'attendant', password: DEMO_PASSWORD },
+  { id: 'stf_yusuf', name: 'Amina Yusuf', email: 'a.yusuf@clifforduni.edu.ng', role: 'attendant', password: DEMO_PASSWORD },
+  { id: 'adm_udo', name: 'Grace Udo', email: 'g.udo@clifforduni.edu.ng', role: 'admin', password: DEMO_PASSWORD },
 ];
 
 const STUDENTS: StudentRecord[] = [
@@ -204,7 +214,7 @@ export function seedDb(size: DevDataSize, now: Date = new Date()): MockDb {
   const { tickets, sequence } = syntheticWaiting(size, now, servedToday);
   const { applications, codes } = personaApplications(now);
   return {
-    schema: 1,
+    schema: 2,
     version: 1,
     sequence,
     service: {
@@ -215,11 +225,13 @@ export function seedDb(size: DevDataSize, now: Date = new Date()): MockDb {
       durations: [52, 41, 38, 66, 45, 49, 37, 58, 44, 40, 61, 39, 47, 43, 55, 36, 50, 42, 46, 48],
     },
     counters: [
-      { id: 'ctr_1', label: '1', open: true, staffedBy: 'simulator' },
-      { id: 'ctr_2', label: '2', open: true, staffedBy: 'simulator' },
-      { id: 'ctr_3', label: '3', open: false, staffedBy: 'attendant' },
+      { id: 'ctr_1', label: '1', open: true, simulated: true },
+      { id: 'ctr_2', label: '2', open: true, simulated: true },
+      { id: 'ctr_3', label: '3', open: false, simulated: false },
     ],
     students: STUDENTS.map((s) => ({ ...s })),
+    staff: STAFF.map((s) => ({ ...s })),
+    speaker: { state: 'online', lastSeenAt: now.toISOString(), history: [] },
     tickets,
     applications,
     codes,

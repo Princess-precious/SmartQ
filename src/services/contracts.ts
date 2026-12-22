@@ -5,7 +5,14 @@
  */
 import type { CodeCheck } from '@/domain/priorityCode';
 import type {
+  Announcement,
   Application,
+  ConsoleView,
+  Counter,
+  QueueListKind,
+  QueuePage,
+  SpeakerState,
+  SpeakerStatus,
   ConnectionStatus,
   CurrentTicket,
   EvidenceFile,
@@ -13,6 +20,7 @@ import type {
   PriorityCode,
   PublicService,
   QueueKind,
+  Role,
   ServiceState,
   SupportCategory,
   Ticket,
@@ -80,6 +88,58 @@ export interface ConnectionService {
   watch(listener: (status: ConnectionStatus) => void): Unsubscribe;
 }
 
+/* ---------- staff ---------- */
+
+export interface StaffAuthService {
+  /** Attendants and administrators sign in with their staff email. */
+  signIn(input: { email: string; password: string }): Promise<Me>;
+}
+
+export interface CounterService {
+  list(): Promise<Counter[]>;
+  watchList(listener: (counters: Counter[]) => void): Unsubscribe;
+  /** Claim a counter for the signed-in attendant. Errors: `counter_taken`. */
+  claim(counterId: string): Promise<Counter>;
+  /** Hand a counter back. Errors: `counter_busy` while a student is called there. */
+  release(counterId: string): Promise<void>;
+  watchConsole(counterId: string, listener: (view: ConsoleView) => void): Unsubscribe;
+  /**
+   * Call the next student in calling order (the 2:1 rule is applied here, not by the client).
+   * With `completeCurrent`, the current student is marked served first, in the same step.
+   * Errors: `queue_paused`, `queues_empty`, `counter_not_open`, `counter_busy`.
+   */
+  callNext(counterId: string, options: { completeCurrent: boolean }): Promise<ConsoleView>;
+  /** Undo the last "Served · call next" within `RULES.callNextUndoMs`. Errors: `undo_expired`. */
+  undoCallNext(counterId: string): Promise<ConsoleView>;
+  callAgain(counterId: string): Promise<ConsoleView>;
+  served(counterId: string): Promise<ConsoleView>;
+  /** Errors: `too_early` before a second call or `RULES.missedAfterSeconds`. */
+  missed(counterId: string): Promise<ConsoleView>;
+}
+
+export interface StaffQueueService {
+  watchPage(
+    query: { kind: QueueListKind; offset: number; limit: number },
+    listener: (page: QueuePage) => void,
+  ): Unsubscribe;
+}
+
+export interface ServiceControlService {
+  pause(): Promise<void>;
+  resume(): Promise<void>;
+  /** Stops new joins. Students already waiting are still served. */
+  close(): Promise<void>;
+  /** Reopen after closing. */
+  open(): Promise<void>;
+}
+
+export interface DeviceService {
+  watchSpeaker(listener: (status: SpeakerStatus) => void): Unsubscribe;
+  testAnnouncement(counterId: string): Promise<Announcement>;
+  /** Play a failed announcement again. Doesn't count as a call. Errors: `not_found`. */
+  retryAnnouncement(announcementId: string): Promise<Announcement>;
+}
+
 /* ---------- development-only controls (mock implementation only) ---------- */
 
 export type DevTicketState =
@@ -109,6 +169,7 @@ export interface DevPersona {
   id: string;
   label: string;
   description: string;
+  role: Role;
 }
 
 export interface DevSnapshot {
@@ -118,6 +179,7 @@ export interface DevSnapshot {
   dataSize: DevDataSize;
   clockSpeed: number;
   waiting: { general: number; priority: number };
+  speaker: SpeakerState;
 }
 
 export interface DevControls {
@@ -131,6 +193,7 @@ export interface DevControls {
   setNetwork(mode: DevNetworkMode): void;
   setDataSize(size: DevDataSize): void;
   setClockSpeed(speed: number): void;
+  setSpeaker(state: SpeakerState): void;
   reset(): void;
 }
 
@@ -141,6 +204,11 @@ export interface Services {
   applications: ApplicationService;
   codes: PriorityCodeService;
   connection: ConnectionService;
+  staffAuth: StaffAuthService;
+  counters: CounterService;
+  staffQueue: StaffQueueService;
+  serviceControl: ServiceControlService;
+  devices: DeviceService;
   /** Present only in development builds. */
   dev?: DevControls;
 }

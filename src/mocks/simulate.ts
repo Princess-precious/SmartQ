@@ -109,7 +109,7 @@ export function simulateTick(db: MockDb, now: Date, random: () => number = Math.
   }
 
   for (const counter of db.counters) {
-    if (!counter.open || counter.staffedBy !== 'simulator') continue;
+    if (!counter.open || !counter.simulated || counter.claimedBy) continue;
     if (counter.currentTicketId) {
       changed = finishAt(db, counter, now, speed) || changed;
     } else if (db.service.state === 'open' && now.getTime() >= (counter.idleUntil ?? 0)) {
@@ -119,6 +119,12 @@ export function simulateTick(db: MockDb, now: Date, random: () => number = Math.
       const serviceMs = (next && isPersona(next) ? base + 20_000 : base) / speed;
       changed = callNextAt(db, counter, now, serviceMs) || changed;
     }
+  }
+
+  // Speaker heartbeat every 30 s while it is reachable.
+  if (db.speaker.state !== 'offline' && now.getTime() - new Date(db.speaker.lastSeenAt).getTime() >= 30_000) {
+    db.speaker.lastSeenAt = now.toISOString();
+    changed = true;
   }
 
   if (changed) prune(db);

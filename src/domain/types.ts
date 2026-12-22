@@ -139,3 +139,83 @@ export interface ConnectionStatus {
   /** When data last arrived from the source of truth. */
   lastUpdatedAt?: string;
 }
+
+/* ---------- staff ---------- */
+
+/**
+ * What staff see of a ticket. Deliberately has no application, category,
+ * description or evidence fields: attendants never see medical details.
+ */
+export interface StaffTicketView {
+  id: string;
+  number: string;
+  queue: QueueKind;
+  status: TicketStatus;
+  studentName: string;
+  joinedAt: string;
+  callCount: number;
+  firstCalledAt?: string;
+  lastCalledAt?: string;
+  counterLabel?: string;
+}
+
+export interface Counter {
+  id: string;
+  label: string;
+  open: boolean;
+  /** The attendant running it, if a person has claimed it. */
+  attendant?: { id: string; name: string };
+  current?: StaffTicketView;
+}
+
+export type SpeakerState = 'online' | 'offline' | 'failing';
+
+export interface Announcement {
+  id: string;
+  at: string;
+  text: string;
+  counterLabel: string;
+  kind: 'call' | 'call_again' | 'test' | 'retry';
+  delivered: boolean;
+}
+
+export interface SpeakerStatus {
+  state: SpeakerState;
+  /** Last heartbeat from the device. */
+  lastSeenAt?: string;
+  /** Newest first, at most 20. */
+  history: Announcement[];
+}
+
+/** The last "Served · call next" at a counter, while it can still be undone. */
+export interface UndoableCall {
+  calledTicketId: string;
+  calledNumber: string;
+  previousNumber?: string;
+  at: string;
+}
+
+/** Everything the serving console shows, delivered as one live view. */
+export interface ConsoleView {
+  counter: Counter;
+  upNext: StaffTicketView[];
+  waiting: { general: number; priority: number };
+  /** Consecutive priority calls; at the limit the next call is general. */
+  priorityStreak: number;
+  priorityStreakLimit: number;
+  serviceState: ServiceState;
+  openCounters: number;
+  speaker: SpeakerStatus;
+  undo?: UndoableCall;
+  updatedAt: string;
+}
+
+export type QueueListKind = QueueKind | 'order';
+
+export interface QueuePage {
+  kind: QueueListKind;
+  items: StaffTicketView[];
+  /** Zero-based offset of the first item. */
+  offset: number;
+  total: number;
+}

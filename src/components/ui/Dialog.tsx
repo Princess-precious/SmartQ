@@ -13,8 +13,11 @@ interface DialogProps {
   children?: ReactNode;
   /** Buttons in reading order: cancel first, confirm last. */
   actions?: ReactNode;
-  /** `sheet` slides up from the bottom of the student column; `center` is a confirm dialog. */
-  variant?: 'center' | 'sheet';
+  /**
+   * `sheet` slides up from the bottom of the student column; `center` is a confirm dialog;
+   * `side` is a bottom sheet on phones and a right-hand drawer, 480 wide, from md (staff).
+   */
+  variant?: 'center' | 'sheet' | 'side';
   /** Prevent closing while an action is pending. */
   dismissible?: boolean;
 }
@@ -40,8 +43,16 @@ export function Dialog({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.matches(':modal')) {
+      // Next keeps hidden routes mounted; a dialog opened while hidden can be left
+      // open but not modal. Reopen it properly.
+      if (dialog.open) dialog.close();
+      dialog.showModal();
+    }
     if (!open && dialog.open) dialog.close();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
   }, [open]);
 
   return (
@@ -59,12 +70,18 @@ export function Dialog({
       }}
       className={cn(
         'sq-dialog m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto bg-surface text-fg shadow-overlay',
-        variant === 'center' ? 'max-w-110 rounded-lg' : 'sq-sheet mb-0 max-w-(--student-column) rounded-t-xl',
+        variant === 'center' && 'max-w-110 rounded-lg',
+        variant === 'sheet' && 'sq-sheet mb-0 max-w-(--student-column) rounded-t-xl',
+        variant === 'side' &&
+          'sq-sheet sq-side mb-0 max-w-(--student-column) rounded-t-xl md:mt-0 md:mr-0 md:h-dvh md:max-h-dvh md:max-w-120 md:rounded-none md:rounded-l-xl',
       )}
     >
-      <div className={cn('p-6', variant === 'sheet' && 'pb-safe')}>
-        {variant === 'sheet' ? (
-          <span aria-hidden="true" className="mx-auto -mt-2 mb-4 block h-1 w-10 rounded-full bg-border-strong" />
+      <div className={cn('p-6', variant !== 'center' && 'pb-safe')}>
+        {variant !== 'center' ? (
+          <span
+            aria-hidden="true"
+            className={cn('mx-auto -mt-2 mb-4 block h-1 w-10 rounded-full bg-border-strong', variant === 'side' && 'md:hidden')}
+          />
         ) : null}
         <div className="flex items-start justify-between gap-4">
           <h2 id={titleId} className="text-title-sm font-medium">

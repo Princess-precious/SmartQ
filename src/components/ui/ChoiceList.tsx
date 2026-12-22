@@ -8,6 +8,8 @@ export interface Choice<V extends string> {
   value: V;
   label: string;
   description?: ReactNode;
+  /** Shown but not selectable, e.g. a counter someone else holds. */
+  disabled?: boolean;
 }
 
 interface ChoiceListProps<V extends string> {
@@ -35,12 +37,16 @@ export function ChoiceList<V extends string>({ legend, hint, error, name, option
         {options.map((option) => {
           const checked = option.value === value;
           return (
-            <label key={option.value} className="group flex cursor-pointer items-start gap-3 py-3.5">
+            <label
+              key={option.value}
+              className={cn('group flex items-start gap-3 py-3.5', option.disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
+            >
               <input
                 type="radio"
                 name={name}
                 value={option.value}
                 checked={checked}
+                disabled={option.disabled}
                 onChange={() => onChange(option.value)}
                 className="peer sr-only"
               />

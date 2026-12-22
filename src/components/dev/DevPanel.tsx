@@ -1,5 +1,6 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -12,7 +13,7 @@ import type {
   DevSnapshot,
   DevTicketState,
 } from '@/services/contracts';
-import type { ServiceState } from '@/domain/types';
+import type { ServiceState, SpeakerState } from '@/domain/types';
 import { useServices } from '@/services/react';
 
 interface OptionsProps<V extends string | number> {
@@ -93,6 +94,12 @@ const SIZES: { value: DevDataSize; label: string }[] = [
   { value: 'busy', label: '300 waiting' },
 ];
 
+const SPEAKER: { value: SpeakerState; label: string }[] = [
+  { value: 'online', label: 'Online' },
+  { value: 'failing', label: 'Failing' },
+  { value: 'offline', label: 'Offline' },
+];
+
 const SPEEDS = [
   { value: 1, label: '1×' },
   { value: 10, label: '10×' },
@@ -102,24 +109,38 @@ function Panel({ dev }: { dev: DevControls }) {
   const [snapshot, setSnapshot] = useState<DevSnapshot>();
   useEffect(() => dev.watch(setSnapshot), [dev]);
   if (!snapshot) return null;
-  const signedOut = !snapshot.personaId;
+  const persona = dev.personas.find((p) => p.id === snapshot.personaId);
+  const notStudent = persona?.role !== 'student';
+  const first = (label: string) => label.split(' ')[0] ?? label;
 
   return (
     <div className="grid gap-5">
       <Options
-        label="Signed in as (this tab only)"
-        options={[{ value: '', label: 'Signed out' }, ...dev.personas.map((p) => ({ value: p.id, label: p.label.split(' ')[0] ?? p.label }))]}
+        label="Student (this tab only)"
+        options={[
+          { value: '', label: 'Signed out' },
+          ...dev.personas.filter((p) => p.role === 'student').map((p) => ({ value: p.id, label: first(p.label) })),
+        ]}
         value={snapshot.personaId ?? ''}
         onPick={(id) => dev.signInAs(id || null)}
       />
-      <Options label="Ticket (simulates the attendant)" options={TICKET_STATES} onPick={dev.setTicketState} disabled={signedOut} />
+      <Options
+        label="Staff (this tab only)"
+        options={dev.personas
+          .filter((p) => p.role !== 'student')
+          .map((p) => ({ value: p.id, label: `${first(p.label)} · ${p.role === 'admin' ? 'admin' : 'attendant'}` }))}
+        value={snapshot.personaId ?? ''}
+        onPick={(id) => dev.signInAs(id)}
+      />
+      <Options label="Ticket (simulates the attendant)" options={TICKET_STATES} onPick={dev.setTicketState} disabled={notStudent} />
       <Options
         label="Priority application (simulates the administrator)"
         options={APPLICATION_STATES}
         onPick={dev.setApplicationState}
-        disabled={signedOut}
+        disabled={notStudent}
       />
       <Options label="Queue" options={SERVICE_STATES} value={snapshot.serviceState} onPick={dev.setServiceState} />
+      <Options label="Speaker" options={SPEAKER} value={snapshot.speaker} onPick={dev.setSpeaker} />
       <Options label="Network" options={NETWORK} value={snapshot.network} onPick={dev.setNetwork} />
       <Options
         label={`Waiting now: ${snapshot.waiting.general} general · ${snapshot.waiting.priority} priority`}
@@ -139,6 +160,7 @@ function Panel({ dev }: { dev: DevControls }) {
 export function DevPanel() {
   const { dev } = useServices();
   const [open, setOpen] = useState(false);
+  const staffPage = /^\/(attendant|admin|staff)/.test(usePathname());
   // Alt+Shift+D also opens the panel when a full-screen modal makes the button inert.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -154,7 +176,11 @@ export function DevPanel() {
         type="button"
         onClick={() => setOpen(true)}
         title="Development controls (Alt+Shift+D)"
-        className="fixed top-16 right-2 z-(--z-devtools) opacity-70 hover:opacity-100 focus-visible:opacity-100 flex h-10 items-center rounded-full border border-border-strong bg-bg-shell px-3.5 text-micro font-semibold tracking-wide text-fg"
+        className={cn(
+          'fixed z-(--z-devtools) flex h-10 items-center rounded-full border border-border-strong bg-bg-shell px-3.5 text-micro font-semibold tracking-wide text-fg opacity-70 hover:opacity-100 focus-visible:opacity-100',
+          // Staff pages keep their own actions top right, so the button sits bottom left there.
+          staffPage ? 'bottom-2 left-2' : 'top-16 right-2',
+        )}
       >
         DEV
       </button>

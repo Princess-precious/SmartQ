@@ -31,7 +31,7 @@ describe('simulateTick', () => {
 
   it('leaves attendant-staffed counters alone', () => {
     const db = seedDb('normal', now);
-    db.counters.forEach((c) => (c.staffedBy = 'attendant'));
+    db.counters.forEach((c) => (c.claimedBy = 'stf_okon'));
     expect(simulateTick(db, now, never)).toBe(false);
   });
 });
