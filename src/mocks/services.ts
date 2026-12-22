@@ -1,0 +1,391 @@
+import { isEditableByStudent, canStartNewApplication, validateForSubmit } from '@/domain/application';
+import { checkPriorityCode, normalizePriorityCode, type CodeCheck } from '@/domain/priorityCode';
+import { canRejoin, isActive, transitionTicket } from '@/domain/ticket';
+import { RULES } from '@/domain/rules';
+import type {
+  Application,
+  EvidenceFile,
+  EvidenceMime,
+  Me,
+  PriorityCode,
+} from '@/domain/types';
+import { createId } from '@/lib/id';
+import { initials } from '@/lib/format';
+import type {
+  ApplicationService,
+  AuthService,
+  PriorityCodeService,
+  QueueStatusService,
+  Services,
+  TicketService,
+} from '@/services/contracts';
+import { ServiceError, type ServiceErrorCode } from '@/services/errors';
+import type { MockDb, TicketRecord } from './db';
+import { createDevControls } from './dev';
+import { Feed } from './feed';
+import { Connection, roundTrip, sleep, uploadRate } from './network';
+import { aheadForNewcomer, currentTicketFor, latestTicketFor, publicService } from './selectors';
+import { clearSession, onSessionChange, sessionUserId, setSession } from './session';
+import { issueTicket } from './simulate';
+import { startSimulator } from './simulator';
+import { MockStore } from './store';
+
+const ACCEPTED: readonly EvidenceMime[] = ['application/pdf', 'image/jpeg', 'image/png'];
+
+const CODE_ERRORS: Record<Exclude<CodeCheck, { ok: true }>['reason'], ServiceErrorCode> = {
+  malformed: 'code_malformed',
+  not_found: 'code_not_found',
+  not_yours: 'code_not_yours',
+  revoked: 'code_revoked',
+  expired: 'code_expired',
+};
+
+function meFrom(db: MockDb, id: string | null): Me | null {
+  const student = id ? db.students.find((s) => s.id === id) : undefined;
+  if (!student) return null;
+  return {
+    id: student.id,
+    role: 'student',
+    name: student.name,
+    initials: initials(student.name),
+    matricNumber: student.matricNumber,
+    email: student.email,
+  };
+}
+
+export function latestApplication(db: MockDb, studentId: string): Application | undefined {
+  return db.applications.filter((a) => a.studentId === studentId).at(-1);
+}
+
+export function latestCode(db: MockDb, studentId: string): PriorityCode | undefined {
+  return db.codes.filter((c) => c.studentId === studentId).at(-1);
+}
+
+function findCode(db: MockDb, input: string): PriorityCode | undefined {
+  const code = normalizePriorityCode(input);
+  return db.codes.find((c) => c.code === code);
+}
+
+export function createMockServices(options: { dev: boolean }): Services {
+  const store = new MockStore();
+  const connection = new Connection(store);
+  const feed = new Feed(store, connection);
+  if (typeof window !== 'undefined') startSimulator(store);
+
+  const requireStudent = (): string => {
+    const id = sessionUserId();
+    if (!id || !store.get().students.some((s) => s.id === id)) throw new ServiceError('unauthorized');
+    return id;
+  };
+
+  const ownTicket = (db: MockDb, studentId: string, ticketId: string): TicketRecord => {
+    const ticket = db.tickets.find((t) => t.id === ticketId && t.studentId === studentId);
+    if (!ticket) throw new ServiceError('not_found');
+    return ticket;
+  };
+
+  const assertCode = (db: MockDb, studentId: string, input: string, now: Date): PriorityCode => {
+    const record = findCode(db, input);
+    const check = checkPriorityCode(input, record, studentId, now);
+    if (!check.ok) throw new ServiceError(CODE_ERRORS[check.reason]);
+    return record as PriorityCode;
+  };
+
+  const auth: AuthService = {
+    async me() {
+      await roundTrip(store);
+      return meFrom(store.get(), sessionUserId());
+    },
+    async signIn({ identifier, password }) {
+      await roundTrip(store);
+      const key = identifier.trim().toLowerCase();
+      const student = store
+        .get()
+        .students.find((s) => s.matricNumber.toLowerCase() === key || s.email.toLowerCase() === key);
+      if (!student || student.password !== password) throw new ServiceError('invalid_credentials');
+      setSession(student.id, 'browser');
+      return meFrom(store.get(), student.id) as Me;
+    },
+    async register({ name, matricNumber, email, password }) {
+      await roundTrip(store);
+      if (password.length < 8) throw new ServiceError('weak_password');
+      const db = store.get();
+      if (db.students.some((s) => s.matricNumber.toLowerCase() === matricNumber.trim().toLowerCase())) {
+        throw new ServiceError('matric_taken');
+      }
+      if (db.students.some((s) => s.email.toLowerCase() === email.trim().toLowerCase())) {
+        throw new ServiceError('email_taken');
+      }
+      const id = createId('stu');
+      store.update((draft) => {
+        draft.students.push({
+          id,
+          name: name.trim(),
+          matricNumber: matricNumber.trim().toUpperCase(),
+          email: email.trim().toLowerCase(),
+          password,
+        });
+      });
+      setSession(id, 'browser');
+      return meFrom(store.get(), id) as Me;
+    },
+    async signOut() {
+      await roundTrip(store);
+      clearSession();
+    },
+    watchMe(listener) {
+      const emit = () => listener(meFrom(store.get(), sessionUserId()));
+      const stop = onSessionChange(emit);
+      queueMicrotask(emit);
+      return stop;
+    },
+  };
+
+  const queue: QueueStatusService = {
+    async getPublic() {
+      await roundTrip(store);
+      return publicService(store.get(), new Date());
+    },
+    watchPublic(listener) {
+      return feed.watch((db, now) => publicService(db, now), listener);
+    },
+  };
+
+  const tickets: TicketService = {
+    async getCurrent() {
+      await roundTrip(store);
+      const id = requireStudent();
+      return currentTicketFor(store.get(), id, new Date());
+    },
+    watchCurrent(listener) {
+      return feed.watch((db, now) => {
+        const id = sessionUserId();
+        return id ? currentTicketFor(db, id, now) : null;
+      }, listener);
+    },
+    async join({ queue: kind, priorityCode }) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      const now = new Date();
+      const db = store.get();
+      if (db.service.state === 'closed') throw new ServiceError('queue_closed');
+      const latest = latestTicketFor(db, studentId);
+      if (latest && isActive(latest)) throw new ServiceError('already_in_queue');
+      const code = kind === 'priority' ? assertCode(db, studentId, priorityCode ?? '', now) : undefined;
+      const student = db.students.find((s) => s.id === studentId);
+      store.update((draft) => {
+        draft.tickets.forEach((t) => {
+          if (t.studentId === studentId) t.dismissed = true;
+        });
+        issueTicket(
+          draft,
+          {
+            queue: kind,
+            studentId,
+            studentName: student?.name ?? 'Student',
+            aheadAtJoin: aheadForNewcomer(draft, kind),
+          },
+          now,
+        );
+        const usedCode = code && draft.codes.find((c) => c.code === code.code);
+        if (usedCode) usedCode.lastUsedAt = now.toISOString();
+      });
+      return currentTicketFor(store.get(), studentId, now) as NonNullable<ReturnType<typeof currentTicketFor>>;
+    },
+    async leave(ticketId) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      const now = new Date();
+      let result: TicketRecord | undefined;
+      store.update((draft) => {
+        const ticket = ownTicket(draft, studentId, ticketId);
+        result = { ...ticket, ...transitionTicket(ticket, { type: 'cancel', reason: 'student_left' }, now) };
+        Object.assign(ticket, result);
+      });
+      return currentTicketFor(store.get(), studentId, now)?.ticket ?? (result as TicketRecord);
+    },
+    async restore(ticketId) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      const now = new Date();
+      store.update((draft) => {
+        const ticket = ownTicket(draft, studentId, ticketId);
+        try {
+          Object.assign(ticket, transitionTicket(ticket, { type: 'restore' }, now));
+        } catch {
+          throw new ServiceError('invalid_state');
+        }
+      });
+      return currentTicketFor(store.get(), studentId, now) as NonNullable<ReturnType<typeof currentTicketFor>>;
+    },
+    async rejoin(ticketId) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      const now = new Date();
+      const db = store.get();
+      const previous = ownTicket(db, studentId, ticketId);
+      if (!canRejoin(previous)) throw new ServiceError('invalid_state');
+      if (db.service.state === 'closed') throw new ServiceError('queue_closed');
+      if (previous.queue === 'priority') {
+        const code = latestCode(db, studentId);
+        assertCode(db, studentId, code?.code ?? '', now);
+      }
+      store.update((draft) => {
+        draft.tickets.forEach((t) => {
+          if (t.studentId === studentId) t.dismissed = true;
+        });
+        issueTicket(
+          draft,
+          {
+            queue: previous.queue,
+            studentId,
+            studentName: previous.studentName,
+            aheadAtJoin: aheadForNewcomer(draft, previous.queue),
+          },
+          now,
+        );
+      });
+      return currentTicketFor(store.get(), studentId, now) as NonNullable<ReturnType<typeof currentTicketFor>>;
+    },
+    async dismiss(ticketId) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      store.update((draft) => {
+        const ticket = ownTicket(draft, studentId, ticketId);
+        if (isActive(ticket)) throw new ServiceError('invalid_state');
+        ticket.dismissed = true;
+      });
+    },
+  };
+
+  const editable = (db: MockDb, studentId: string): Application => {
+    const app = latestApplication(db, studentId);
+    if (!app || !isEditableByStudent(app.status)) throw new ServiceError('invalid_state');
+    return app;
+  };
+
+  const applications: ApplicationService = {
+    async getMine() {
+      await roundTrip(store);
+      return latestApplication(store.get(), requireStudent()) ?? null;
+    },
+    watchMine(listener) {
+      return feed.watch((db) => {
+        const id = sessionUserId();
+        return (id && latestApplication(db, id)) || null;
+      }, listener);
+    },
+    async startDraft() {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      const current = latestApplication(store.get(), studentId);
+      if (current && isEditableByStudent(current.status)) return current;
+      if (!canStartNewApplication(current)) throw new ServiceError('invalid_state');
+      const draftApp: Application = {
+        id: createId('app'),
+        studentId,
+        status: 'draft',
+        evidence: [],
+        events: [{ at: new Date().toISOString(), type: 'created', actor: 'student' }],
+        version: 1,
+      };
+      store.update((db) => {
+        db.applications.push(draftApp);
+      });
+      return draftApp;
+    },
+    async saveDraft(patch) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      store.update((db) => {
+        const app = editable(db, studentId);
+        Object.assign(app, patch, { version: app.version + 1 });
+      });
+      return latestApplication(store.get(), studentId) as Application;
+    },
+    async uploadEvidence(file, { onProgress, signal }) {
+      const studentId = requireStudent();
+      const app = editable(store.get(), studentId);
+      if (!ACCEPTED.includes(file.type as EvidenceMime)) throw new ServiceError('file_type');
+      if (file.size > RULES.maxEvidenceBytes) throw new ServiceError('file_too_large');
+      if (app.evidence.length >= RULES.maxEvidenceFiles) throw new ServiceError('too_many_files');
+
+      const totalMs = Math.min(8000, 400 + (file.size / uploadRate(store)) * 1000);
+      const failAt = store.get().dev.network === 'flaky' && Math.random() < 0.3 ? 0.4 + Math.random() * 0.4 : 2;
+      const started = Date.now();
+      onProgress(0);
+      for (;;) {
+        if (signal?.aborted) throw new DOMException('Upload cancelled', 'AbortError');
+        if (store.get().dev.network === 'offline') throw new ServiceError('network_offline');
+        const fraction = Math.min(1, (Date.now() - started) / totalMs);
+        if (fraction >= failAt) throw new ServiceError('upload_failed');
+        onProgress(fraction);
+        if (fraction >= 1) break;
+        await sleep(120);
+      }
+      const evidence: EvidenceFile = {
+        id: createId('ev'),
+        name: file.name,
+        sizeBytes: file.size,
+        mime: file.type as EvidenceMime,
+        uploadedAt: new Date().toISOString(),
+      };
+      store.update((db) => {
+        const target = editable(db, studentId);
+        target.evidence.push(evidence);
+        target.version += 1;
+      });
+      return evidence;
+    },
+    async removeEvidence(fileId) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      store.update((db) => {
+        const app = editable(db, studentId);
+        app.evidence = app.evidence.filter((f) => f.id !== fileId);
+        app.version += 1;
+      });
+    },
+    async submit(input) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      const app = editable(store.get(), studentId);
+      if (validateForSubmit(app).length > 0) throw new ServiceError('application_incomplete');
+      const now = new Date().toISOString();
+      store.update((db) => {
+        const target = editable(db, studentId);
+        const responding = target.status === 'more_info';
+        target.events.push(
+          responding
+            ? { at: now, type: 'responded', actor: 'student', message: input?.response?.trim() || undefined }
+            : { at: now, type: 'submitted', actor: 'student' },
+        );
+        target.status = 'submitted';
+        target.version += 1;
+      });
+      return latestApplication(store.get(), studentId) as Application;
+    },
+  };
+
+  const codes: PriorityCodeService = {
+    async getMine() {
+      await roundTrip(store);
+      return latestCode(store.get(), requireStudent()) ?? null;
+    },
+    async validate(input) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      return checkPriorityCode(input, findCode(store.get(), input), studentId, new Date());
+    },
+  };
+
+  return {
+    auth,
+    queue,
+    tickets,
+    applications,
+    codes,
+    connection: { watch: (listener) => connection.watch(listener) },
+    dev: options.dev ? createDevControls(store) : undefined,
+  };
+}

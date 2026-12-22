@@ -1,0 +1,166 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Dialog } from '@/components/ui/Dialog';
+import { cn } from '@/lib/cn';
+import type {
+  DevApplicationState,
+  DevControls,
+  DevDataSize,
+  DevNetworkMode,
+  DevSnapshot,
+  DevTicketState,
+} from '@/services/contracts';
+import type { ServiceState } from '@/domain/types';
+import { useServices } from '@/services/react';
+
+interface OptionsProps<V extends string | number> {
+  label: string;
+  options: readonly { value: V; label: string }[];
+  value?: V;
+  onPick: (value: V) => void;
+  disabled?: boolean;
+}
+
+function Options<V extends string | number>({ label, options, value, onPick, disabled }: OptionsProps<V>) {
+  return (
+    <fieldset disabled={disabled} className="disabled:opacity-40">
+      <legend className="mb-2 text-micro text-fg-subtle">{label}</legend>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((option) => {
+          const active = option.value === value;
+          return (
+            <button
+              key={String(option.value)}
+              type="button"
+              aria-pressed={value === undefined ? undefined : active}
+              onClick={() => onPick(option.value)}
+              className={cn(
+                'h-8 rounded-sm border px-2.5 text-micro font-medium transition-colors duration-(--dur-fast)',
+                active
+                  ? 'border-primary bg-primary text-fg-inverse'
+                  : 'border-border-strong text-fg hover:bg-surface-hover',
+              )}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+const TICKET_STATES: { value: DevTicketState; label: string }[] = [
+  { value: 'none', label: 'No ticket' },
+  { value: 'waiting', label: 'Waiting' },
+  { value: 'almost', label: 'Almost' },
+  { value: 'called', label: 'Called' },
+  { value: 'called_again', label: 'Called again' },
+  { value: 'served', label: 'Served' },
+  { value: 'missed', label: 'Missed' },
+  { value: 'cancelled_left', label: 'Left' },
+  { value: 'cancelled_closed', label: 'Queue closed' },
+];
+
+const APPLICATION_STATES: { value: DevApplicationState; label: string }[] = [
+  { value: 'none', label: 'None' },
+  { value: 'draft', label: 'Draft' },
+  { value: 'submitted', label: 'Submitted' },
+  { value: 'more_info', label: 'More info' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'revoked', label: 'Revoked' },
+];
+
+const SERVICE_STATES: { value: ServiceState; label: string }[] = [
+  { value: 'open', label: 'Open' },
+  { value: 'paused', label: 'Paused' },
+  { value: 'closed', label: 'Closed' },
+];
+
+const NETWORK: { value: DevNetworkMode; label: string }[] = [
+  { value: 'normal', label: 'Normal' },
+  { value: 'slow', label: 'Slow 3G' },
+  { value: 'flaky', label: '20% errors' },
+  { value: 'offline', label: 'Offline' },
+];
+
+const SIZES: { value: DevDataSize; label: string }[] = [
+  { value: 'empty', label: 'Empty' },
+  { value: 'normal', label: '~13 waiting' },
+  { value: 'busy', label: '300 waiting' },
+];
+
+const SPEEDS = [
+  { value: 1, label: '1×' },
+  { value: 10, label: '10×' },
+] as const;
+
+function Panel({ dev }: { dev: DevControls }) {
+  const [snapshot, setSnapshot] = useState<DevSnapshot>();
+  useEffect(() => dev.watch(setSnapshot), [dev]);
+  if (!snapshot) return null;
+  const signedOut = !snapshot.personaId;
+
+  return (
+    <div className="grid gap-5">
+      <Options
+        label="Signed in as (this tab only)"
+        options={[{ value: '', label: 'Signed out' }, ...dev.personas.map((p) => ({ value: p.id, label: p.label.split(' ')[0] ?? p.label }))]}
+        value={snapshot.personaId ?? ''}
+        onPick={(id) => dev.signInAs(id || null)}
+      />
+      <Options label="Ticket (simulates the attendant)" options={TICKET_STATES} onPick={dev.setTicketState} disabled={signedOut} />
+      <Options
+        label="Priority application (simulates the administrator)"
+        options={APPLICATION_STATES}
+        onPick={dev.setApplicationState}
+        disabled={signedOut}
+      />
+      <Options label="Queue" options={SERVICE_STATES} value={snapshot.serviceState} onPick={dev.setServiceState} />
+      <Options label="Network" options={NETWORK} value={snapshot.network} onPick={dev.setNetwork} />
+      <Options
+        label={`Waiting now: ${snapshot.waiting.general} general · ${snapshot.waiting.priority} priority`}
+        options={SIZES}
+        value={snapshot.dataSize}
+        onPick={dev.setDataSize}
+      />
+      <Options label="Simulation speed" options={SPEEDS} value={snapshot.clockSpeed} onPick={dev.setClockSpeed} />
+      <Button variant="danger" size="sm" onClick={dev.reset}>
+        Reset all mock data
+      </Button>
+    </div>
+  );
+}
+
+/** Development-only: switch person and force every state. Not rendered in production. */
+export function DevPanel() {
+  const { dev } = useServices();
+  const [open, setOpen] = useState(false);
+  // Alt+Shift+D also opens the panel when a full-screen modal makes the button inert.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey && event.shiftKey && event.code === 'KeyD') setOpen((o) => !o);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  if (!dev) return null;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title="Development controls (Alt+Shift+D)"
+        className="fixed top-16 right-2 z-(--z-devtools) opacity-70 hover:opacity-100 focus-visible:opacity-100 flex h-10 items-center rounded-full border border-border-strong bg-bg-shell px-3.5 text-micro font-semibold tracking-wide text-fg"
+      >
+        DEV
+      </button>
+      <Dialog open={open} onClose={() => setOpen(false)} variant="sheet" title="Development controls">
+        <Panel dev={dev} />
+      </Dialog>
+    </>
+  );
+}

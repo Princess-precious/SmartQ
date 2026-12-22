@@ -1,0 +1,61 @@
+import type {
+  Application,
+  PriorityCode,
+  ServiceState,
+  Ticket,
+} from '@/domain/types';
+import type { DevDataSize, DevNetworkMode } from '@/services/contracts';
+
+export interface StudentRecord {
+  id: string;
+  name: string;
+  matricNumber: string;
+  email: string;
+  /** Mock only. Never store passwords like this outside a mock. */
+  password: string;
+}
+
+export interface TicketRecord extends Ticket {
+  studentId: string;
+  studentName: string;
+  aheadAtJoin: number;
+  /** Hidden from the student's view once they dismiss a finished ticket. */
+  dismissed?: boolean;
+}
+
+export interface CounterRecord {
+  id: string;
+  label: string;
+  open: boolean;
+  /** Who runs it: the simulator, or a real attendant in another tab. */
+  staffedBy: 'simulator' | 'attendant';
+  currentTicketId?: string;
+  /** Epoch ms when the simulated service of the current ticket ends. */
+  busyUntil?: number;
+  /** Epoch ms before which the counter won't call. */
+  idleUntil?: number;
+}
+
+export interface MockDb {
+  schema: 1;
+  version: number;
+  /** Last issued daily ticket number. */
+  sequence: number;
+  service: {
+    state: ServiceState;
+    opensAt: string;
+    closesAt: string;
+    priorityStreak: number;
+    durations: number[];
+  };
+  counters: CounterRecord[];
+  students: StudentRecord[];
+  tickets: TicketRecord[];
+  applications: Application[];
+  codes: PriorityCode[];
+  dev: {
+    network: DevNetworkMode;
+    dataSize: DevDataSize;
+    clockSpeed: number;
+  };
+}
