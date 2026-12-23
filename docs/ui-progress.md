@@ -361,3 +361,166 @@ Plan: `docs/plan-attendant.md`, approved with the recommended answers.
 **Known limits:**
 - Undo can't take back a spoken announcement.
 - The speaker heartbeat goes stale in throttled background tabs (mock only).
+
+## Admin D1: service layer and mock (done)
+- **Plan:** `docs/plan-admin.md` was approved with the recommended answers.
+- **Types:** `ApplicationRow`, `ApplicationPage`, `AdminApplication`, `CodeRow`, `CodePage`.
+  - List rows never carry the description, impact or files.
+  - `Ticket.movedToGeneral` added.
+- **Services:**
+  - `AdminApplicationService`: `watchList`, `watch(id)`, `evidenceUrl`, `approve`, `requestInfo`, `reject`. Each decision sends the `version` the screen saw.
+  - `AdminCodeService`: `watchList`, `revoke`.
+  - New error `already_decided`. Student-facing messages must be at least 20 characters.
+- **Rules:** `RULES.semesterEnd` (May 30) gives the default validity, and the domain now owns `endOfSemester`. A code with 14 days or fewer left counts as "expiring" (`codeStatusAt`).
+- **Revoking a code:** the application becomes revoked with the reason shown to the student. A waiting priority ticket moves to the general queue, keeping its join time.
+- **Mock:**
+  - Uploaded evidence is now kept in IndexedDB (`mocks/files.ts`), so admins will see the real file.
+  - Seeded files get a generated "SAMPLE" letter, as a hand-written PDF or a canvas image.
+  - One seeded file is unreadable on purpose, for the "failed to load" state.
+- **Seed (schema 3, reseeds once):**
+  - 28 applicants: 9 to review (2 of them responded), 4 more info, 9 approved, 3 rejected, 3 revoked.
+  - Their codes are active, open-ended, expiring and expired.
+- **Dev:** new second admin, Tolu Okafor. `decideAsOtherAdmin(id)` for conflict testing; its dev-panel button comes in D3. Reset also clears stored files.
+- **Tests:** 10 new (8 for decisions, lists and revoke; 2 for code expiry). 99 in total.
+
+**Also fixed:** the shortcut check crashed on events whose target is the document (seen in the console). It now ignores them safely.
+
+**Verified in the browser:** reset reseeds to 30 applications, 13 codes, 4 staff and one unreadable file.
+
+**Not verified:** there's no UI for these yet, so the evidence URLs, the generated samples and IndexedDB haven't been run in a browser. They will be in D3.
+
+## Admin D2: application list (done)
+- **Admin shell:** `AdminFrame` guards for the admin role and uses `StaffShell` with `ADMIN_TABS` (Overview, Applications, Students and codes). A tab can match its sub-pages, so an open application keeps Applications highlighted.
+- **`/admin/applications` (T7):**
+  - **Header:** "9 waiting for a decision · oldest sent 6 days ago", and the primary action, **Open the oldest waiting**.
+  - **Tabs:** To review, More info, Approved, Rejected, Revoked, All. Counts follow the current search.
+  - **Search:** by name or matric number, waiting 250 ms after typing stops.
+  - **Pages:** 50 rows each.
+  - **URL:** tab, search and page are kept in it (`?status=&q=&page=`). It's updated in place, so lists can be shared.
+- **Rows:**
+  - Each shows name, matric number, support type, sent or replied date, waiting time (to review only), file count and status.
+  - Students who replied to a request say "Student replied".
+  - No description or evidence appears in the list.
+  - Below 1024 px, rows collapse to two lines.
+- **Empty states:** one per tab, plus "No … applications match 'q'" with **Clear search**.
+- **Helpers:** `lib/admin.ts` holds the labels, `waitingFor` and safe URL parsing, with tests. A `search` icon was added.
+
+**Fixed during review:**
+- The "Open the oldest waiting" button showed the text "arrow-right".
+- Clear search dropped focus; it now moves to the search box.
+- At 1024 px the "Sent" column wrapped mid-phrase; the waiting time now has its own line.
+- At 375 px the tabs widened the page to 542 px; they now scroll in their own row.
+
+**Verified (1440, 1024, 768, 375 px):**
+- An attendant on this page was sent to `/denied`.
+- Searching "eze" updated the URL, the counts and the rows, with focus kept in the box.
+- End moved to the All tab.
+- The revoked tab plus a search showed the empty state, and Clear search restored the list.
+- No sideways scroll at any width.
+
+**Not verified:**
+- Paging past 50 rows (the seed has 30).
+- Live arrival of a new application (the feed is the same one already proven on the queues page).
+- A screen reader.
+
+## Admin D3: application review (done)
+- **`/admin/applications/[id]`, modelled on reference image 1 (P1):**
+  - **Left, 7 columns:** the evidence viewer.
+  - **Right, 5 columns:**
+    - A paper card: student name, matric number and status; support type, first sent and file count; the student's latest reply, highlighted; "What they told us" and "How the queue affects them"; the message given to the student or the issued code; and the decision buttons.
+    - Below the card, the History timeline.
+  - **Below 1024 px:** the details come first, then the evidence.
+- **Evidence viewer:**
+  - Switches between files, showing each one's name, type, size and "n of m".
+  - PDFs open in the browser's own viewer, so it handles paging.
+  - Images zoom (Fit, 1.5×, 2×, 3×) and scroll.
+  - "This file couldn't be opened" offers Try again and suggests Request information.
+  - Says "Only administrators can see these files."
+  - Object URLs are revoked when you leave.
+- **Decision drawers (right-hand drawer on md+, bottom sheet on phones):**
+  - **Approve:** until the end of semester (May 30, 2027), a chosen date (tomorrow or later), or no end date. The preview matches what the student sees.
+  - **Request information:** one message.
+  - **Reject:** a reason and a next step.
+  - **All three:** messages need at least 20 characters, with a preview of exactly what the student will read. Errors focus their field and clear as you type.
+- **Conflict:** each drawer remembers the version it opened. If the application changes meanwhile (another admin, or the student replying), a banner names who did what and when. Nothing is sent, the text is kept, and only Close remains. `already_decided` from the server shows the same thing.
+- **Not found:** an empty state with a link back.
+- **Dev panel:** on a review page, "Another admin approves it now" (as Tolu Okafor).
+
+**Fixed during review:**
+- **Dynamic-route warning:** the first dynamic route made `DevPanel`'s use of `usePathname` in the root layout block prerendering. It's now wrapped in Suspense.
+- **Approve preview:** it read "works until no end date"; it now mirrors the student's "Valid until" card.
+- **Zoom label:** "100%" meant fit-to-width; it's relabelled Fit, 1.5×, 2×, 3×.
+- **Errors:** a field error stayed after the input became valid, and still showed under the conflict banner. Both fixed.
+- **Focus after a decision:** it fell to the page body, because the opening button no longer existed. It now lands on the student's name. This needed an effect that runs after the dialog's own effect.
+- **Focus on open:** the typing drawers opened on their close button. They now start in the first text box. React's `autoFocus` doesn't reach a native modal dialog, so an effect does it.
+- **375 px:** the file row pushed the page to 737 px. The grid columns now have `min-w-0`.
+
+**Verified at 1440 px, plus layout at 1024, 768 and 375 px:**
+- **Viewer:** the generated sample PDF and JPEG rendered; 2× zoom scrolled; the unreadable file showed its error state.
+- **Request information:** an empty send was refused, with focus on the field.
+- **Conflict:** with Grace's drawer open, Tolu approved in a second tab. The drawer showed "Tolu Okafor approved this at 8:26 pm", the text was kept, and the page updated live to Approved with the code.
+- **Approve:** with no end date, it issued a code and showed "No end date".
+- **Reject:** done by keyboard, with focus on open and tabbing between fields. The toast appeared, the reason showed on the page, the history read "Grace Udo rejected it", and focus moved to the heading.
+- **Not found:** a bad id showed "Application not found".
+
+**Not verified:**
+- A student's own screen after a decision on one of the seeded applicants (those students can't sign in). The persona flow uses the same store and was tested in the student stages.
+- A screen reader.
+- PDF paging with more than one page (the samples have one).
+
+## Admin D4: students and codes, revoke (done)
+- **`/admin/priority-students`:**
+  - Tabs: Active, Expiring soon (14 days), Expired, Revoked and All, each with a count.
+  - Search by name, matric number or code. Tab, search and page live in the URL.
+  - The header says how many codes work now and how many end within 14 days.
+  - Rows show the student (linking to their application), code, support type, end date with "in N days" (soonest first), status and Revoke.
+  - Revoked rows show the reason instead of a date.
+  - Below 1024 px, rows stack.
+- **Revoke drawer** (`RevokeDrawer`, also on the review page as "Revoke code" while the code works):
+  - Says what happens: the code stops at once, a waiting priority ticket moves to general and keeps its join time, and the student can reapply.
+  - Takes a reason of at least 20 characters and previews the student's "Your priority code was revoked" banner.
+  - On success, a toast and an announcement.
+- **Student side:** a waiting ticket with `movedToGeneral` shows "You're now in the general queue" with the reason to look in Priority access.
+- **Shared pieces:** `ListParts` (URL list params, debounced search, pager, clear search) are now used by both admin lists.
+
+**Fixed during review:**
+- **Focus after revoking:** it fell to the page, because the row and its Revoke button leave the list after the drawer has already handed focus back. A successful revoke now focuses the search box.
+- **Revoked rows:** they said "Revoked" twice; they now show the reason.
+- **Header:** "10 active codes" didn't match the Active tab's 8 (expiring codes have their own tab); it now reads "10 codes work now".
+
+**Verified:**
+- Revoke from the list, by mouse and by keyboard: an empty reason was refused with focus on the field. Counts moved, the row appeared under Revoked with its reason, and the application list showed it as Revoked.
+- **End to end:** Ada (persona) was waiting in the priority queue as 074 in another tab. Revoking her code turned her live ticket to "074 · General" with the new notice.
+- "Revoke code" appears on an approved application's review page.
+- No sideways scroll at 1440 or 375 px (and 754 px).
+
+**Not verified:** paging past 50 codes (the seed has 16), and a screen reader.
+
+## Admin D5: overview and final pass (done)
+- **`/admin` overview** (replaces the placeholder) has three live cards:
+  - **Applications:** to review, waiting on the student, the three waiting longest, and "Open the oldest waiting".
+  - **Priority codes:** codes that work now, codes ending within 14 days, and who they belong to.
+  - **Cafeteria now:** waiting in general and priority, queue state, counters open, and the speaker.
+- **Admins on the attendant side** (plan Q6):
+  - Queues and Speaker are now in the admin tabs, shown inside the admin shell and marked "Read-only".
+  - On Speaker, test and replay are hidden behind a note. The mock refuses them for admins (`forbidden`), as the contract already said.
+  - The serving console still sends admins to /denied.
+  - `RequireStaff` accepts several roles.
+- `AdminPlaceholder` removed.
+
+**Fixed during review:**
+- **Offline message:** staff pages announced "Your ticket may be out of date" on going offline (this was already true in the attendant console). `ConnectionIndicator` takes a `subject`, and staff hear "This page…".
+- **Speaker link:** on the overview, its accessible name was just "Online". It is now "Speaker: Online. Open the speaker page".
+
+**Verified:**
+- **Overview:** loads at 1440, 1024, 768 and 375 px with no sideways scroll. At 375 the section tabs scroll inside their bar. The tab order follows reading order.
+- **Two admins:** with Grace's overview open, Tolu approved app_seed6 in another tab. Grace's "To review" went from 5 to 4 and "Codes that work now" from 8 to 9 without a reload.
+- **Offline:**
+  - The header showed "Offline · updated 8:40 pm".
+  - Sending Request information failed with the offline message, and the drawer and text were kept.
+  - Back online, the same send went through and the page showed "Waiting for student", with focus on the heading.
+- **As Grace:**
+  - Queues and Speaker opened read-only, with no test or replay buttons.
+  - `/attendant` redirected to /denied.
+
+**Not verified:** a screen reader on the admin pages, and a real backend (the mock only).

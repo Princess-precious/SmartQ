@@ -37,7 +37,8 @@ export function missedState(ticket: StaffTicketView, now: Date): { allowed: true
 /** Whether a keyboard event is a bare letter press outside any field or dialog. */
 export function isShortcut(event: KeyboardEvent): boolean {
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return false;
-  const target = event.target as HTMLElement | null;
+  // The target can be the document or window (no `closest`), e.g. for script-dispatched events.
+  const target = event.target instanceof Element ? event.target : null;
   if (target?.closest('input, textarea, select, [contenteditable="true"], dialog[open]')) return false;
   return !document.querySelector('dialog[open]');
 }

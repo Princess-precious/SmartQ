@@ -13,10 +13,21 @@ import { useMe } from '@/services/react';
 export interface StaffTab {
   href: string;
   label: string;
+  /** Also current on pages below it, e.g. an application under Applications. */
+  prefix?: boolean;
 }
 
 export const ATTENDANT_TABS: StaffTab[] = [
   { href: '/attendant', label: 'Console' },
+  { href: '/attendant/queues', label: 'Queues' },
+  { href: '/attendant/speaker', label: 'Speaker' },
+];
+
+export const ADMIN_TABS: StaffTab[] = [
+  { href: '/admin', label: 'Overview' },
+  { href: '/admin/applications', label: 'Applications', prefix: true },
+  { href: '/admin/priority-students', label: 'Students and codes', prefix: true },
+  // Read-only views of the attendant side; serving stays with attendants.
   { href: '/attendant/queues', label: 'Queues' },
   { href: '/attendant/speaker', label: 'Speaker' },
 ];
@@ -27,7 +38,7 @@ function Tabs({ tabs, className }: { tabs: StaffTab[]; className?: string }) {
     <nav aria-label="Sections" className={className}>
       <ul className="flex gap-1">
         {tabs.map((tab) => {
-          const current = pathname === tab.href;
+          const current = pathname === tab.href || (!!tab.prefix && pathname.startsWith(`${tab.href}/`));
           return (
             <li key={tab.href}>
               <Link
@@ -73,7 +84,7 @@ export function StaffShell({ area, home, tabs, meta, children }: StaffShellProps
           {tabs ? <Tabs tabs={tabs} className="ml-4 hidden lg:block" /> : null}
           <div className="ml-auto flex items-center gap-4">
             {meta ? <div className="hidden text-caption text-fg-muted md:block">{meta}</div> : null}
-            <ConnectionIndicator />
+            <ConnectionIndicator subject="This page" />
             {me.status === 'ready' && me.data ? (
               <AccountMenu me={me.data} />
             ) : (

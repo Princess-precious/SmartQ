@@ -1,5 +1,5 @@
-import { generatePriorityCode } from '@/domain/priorityCode';
-import type { Application, PriorityCode, QueueKind } from '@/domain/types';
+import { endOfSemester, generatePriorityCode } from '@/domain/priorityCode';
+import type { Application, ApplicationEvent, EvidenceFile, EvidenceMime, PriorityCode, QueueKind, SupportCategory } from '@/domain/types';
 import { createId } from '@/lib/id';
 import type { DevDataSize, DevPersona } from '@/services/contracts';
 import type { MockDb, StaffRecord, StudentRecord, TicketRecord } from './db';
@@ -19,12 +19,14 @@ export const PERSONAS: readonly DevPersona[] = [
   { id: 'stf_okon', label: 'Emmanuel Okon', description: 'Attendant', role: 'attendant' },
   { id: 'stf_yusuf', label: 'Amina Yusuf', description: 'Attendant', role: 'attendant' },
   { id: 'adm_udo', label: 'Grace Udo', description: 'Administrator', role: 'admin' },
+  { id: 'adm_okafor', label: 'Tolu Okafor', description: 'Second administrator', role: 'admin' },
 ];
 
 const STAFF: StaffRecord[] = [
   { id: 'stf_okon', name: 'Emmanuel Okon', email: 'e.okon@clifforduni.edu.ng', role: 'attendant', password: DEMO_PASSWORD },
   { id: 'stf_yusuf', name: 'Amina Yusuf', email: 'a.yusuf@clifforduni.edu.ng', role: 'attendant', password: DEMO_PASSWORD },
   { id: 'adm_udo', name: 'Grace Udo', email: 'g.udo@clifforduni.edu.ng', role: 'admin', password: DEMO_PASSWORD },
+  { id: 'adm_okafor', name: 'Tolu Okafor', email: 't.okafor@clifforduni.edu.ng', role: 'admin', password: DEMO_PASSWORD },
 ];
 
 const STUDENTS: StudentRecord[] = [
@@ -87,11 +89,7 @@ function daysAgo(now: Date, days: number, hour = 10): string {
   return d.toISOString();
 }
 
-/** End of the current semester: May 30 of the next spring. */
-export function endOfSemester(now: Date): string {
-  const year = now.getMonth() >= 5 ? now.getFullYear() + 1 : now.getFullYear();
-  return new Date(year, 4, 30, 23, 59, 59).toISOString();
-}
+export { endOfSemester } from '@/domain/priorityCode';
 
 /** Synthetic waiting students, oldest first. */
 export function syntheticWaiting(
@@ -197,6 +195,152 @@ function personaApplications(now: Date): { applications: Application[]; codes: P
   return { applications: [ibrahimApp, chidinmaApp], codes: [ibrahimCode] };
 }
 
+/* ---------- applicants for the administrator screens ---------- */
+
+const DEPTS = ['CSC', 'ACC', 'NUR', 'MCB', 'ECO', 'BCH', 'MAS', 'PHY'];
+
+const STORIES: Record<SupportCategory, { description: string; impact: string }[]> = {
+  health: [
+    { description: 'I have sickle cell disease and long periods of standing in the heat can bring on a crisis.', impact: 'At peak lunch I often skip the meal rather than wait.' },
+    { description: 'I have severe asthma that is triggered by crowded, warm spaces like the lunch queue.', impact: 'I have had two attacks in the queue this semester.' },
+    { description: 'I am in my second trimester of pregnancy and get dizzy when standing for long.', impact: 'My doctor advised me not to stand for more than ten minutes.' },
+    { description: 'I have type 1 diabetes and need to eat on time to avoid low blood sugar.', impact: 'Long waits after morning lectures have left me shaky and unwell.' },
+  ],
+  disability: [
+    { description: 'I am visually impaired and find it hard to follow the queue and the counter screens.', impact: 'I rely on friends to tell me when it is my turn.' },
+    { description: 'I am hard of hearing and cannot always hear numbers called over the speaker.', impact: 'I have missed my turn twice and had to rejoin.' },
+  ],
+  mobility: [
+    { description: 'I fractured my left ankle and am on crutches for the next eight weeks.', impact: 'I cannot carry a tray and stand in line at the same time.' },
+    { description: 'I had knee surgery in November and am still in physiotherapy.', impact: 'Standing for more than fifteen minutes causes swelling.' },
+    { description: 'I use a wheelchair and the queue area is too narrow when it is busy.', impact: 'Other students have to move aside, which slows everyone down.' },
+  ],
+  other: [
+    { description: 'I am recovering from a long illness and my energy is still very limited.', impact: 'By the time I reach the counter I am exhausted.' },
+  ],
+};
+
+const FILE_NAMES: { name: string; mime: EvidenceMime; size: number }[] = [
+  { name: 'Clifford-Health-Centre-letter.pdf', mime: 'application/pdf', size: 384_120 },
+  { name: 'IMG_20261203_101544.jpg', mime: 'image/jpeg', size: 2_440_901 },
+  { name: 'doctor-report.pdf', mime: 'application/pdf', size: 612_004 },
+  { name: 'prescription.png', mime: 'image/png', size: 1_104_552 },
+  { name: 'Hospital discharge summary.pdf', mime: 'application/pdf', size: 905_300 },
+  { name: 'IMG_20261118_154210.jpg', mime: 'image/jpeg', size: 3_012_877 },
+];
+
+type Plan = { status: Exclude<Application['status'], 'draft'>; days: number; code?: 'active' | 'expiring' | 'expired' | 'open'; responded?: boolean };
+
+/** 28 applications across every status, oldest submitted first, from synthetic students. */
+const PLANS: Plan[] = [
+  { status: 'submitted', days: 6 }, { status: 'submitted', days: 5 }, { status: 'submitted', days: 4, responded: true },
+  { status: 'submitted', days: 3 }, { status: 'submitted', days: 3 }, { status: 'submitted', days: 2 },
+  { status: 'submitted', days: 1, responded: true }, { status: 'submitted', days: 1 }, { status: 'submitted', days: 0 },
+  { status: 'more_info', days: 9 }, { status: 'more_info', days: 7 }, { status: 'more_info', days: 4 }, { status: 'more_info', days: 2 },
+  { status: 'approved', days: 80, code: 'active' }, { status: 'approved', days: 60, code: 'active' },
+  { status: 'approved', days: 45, code: 'open' }, { status: 'approved', days: 30, code: 'active' },
+  { status: 'approved', days: 20, code: 'active' }, { status: 'approved', days: 100, code: 'expiring' },
+  { status: 'approved', days: 90, code: 'expiring' }, { status: 'approved', days: 140, code: 'expired' },
+  { status: 'approved', days: 120, code: 'expired' },
+  { status: 'rejected', days: 25 }, { status: 'rejected', days: 15 }, { status: 'rejected', days: 8 },
+  { status: 'revoked', days: 70 }, { status: 'revoked', days: 50 }, { status: 'revoked', days: 35 },
+];
+
+const ADMIN = { actor: 'admin' as const, actorName: 'Grace Udo' };
+
+export function applicantSeed(now: Date): {
+  students: StudentRecord[];
+  applications: Application[];
+  codes: PriorityCode[];
+  brokenEvidence: string[];
+} {
+  const students: StudentRecord[] = [];
+  const applications: Application[] = [];
+  const codes: PriorityCode[] = [];
+  const categories: SupportCategory[] = ['health', 'mobility', 'health', 'disability', 'mobility', 'other'];
+  PLANS.forEach((plan, i) => {
+    const id = `stu_app${i}`;
+    const first = FIRST[(i * 7 + 3) % FIRST.length];
+    const last = LAST[(i * 5 + 2) % LAST.length];
+    students.push({
+      id,
+      name: `${first} ${last}`,
+      matricNumber: `CU/${21 + (i % 4)}/${DEPTS[i % DEPTS.length]}/${String(200 + i * 13).padStart(4, '0')}`,
+      email: `${first?.toLowerCase()}.${last?.toLowerCase()}@students.clifforduni.edu.ng`,
+      password: createId('nopass'),
+    });
+    const category = categories[i % categories.length] ?? 'health';
+    const stories = STORIES[category];
+    const story = stories[i % stories.length] ?? STORIES.health[0]!;
+    const submitted = daysAgo(now, plan.days, 9 + (i % 6));
+    const evidence: EvidenceFile[] = Array.from({ length: 1 + (i % 3) }, (_, k) => {
+      const f = FILE_NAMES[(i + k * 2) % FILE_NAMES.length]!;
+      return { id: `ev_seed${i}_${k}`, name: f.name, sizeBytes: f.size, mime: f.mime, uploadedAt: submitted };
+    });
+    const events: ApplicationEvent[] = [
+      { at: daysAgo(now, plan.days + 1, 20), type: 'created', actor: 'student' },
+      { at: submitted, type: 'submitted', actor: 'student' },
+    ];
+    const app: Application = { id: `app_seed${i}`, studentId: id, status: plan.status, category, ...story, evidence, events, version: 2 };
+    const decidedAt = daysAgo(now, Math.max(0, plan.days - 1), 15);
+    if (plan.responded) {
+      events.push({ at: daysAgo(now, plan.days + 2, 14), type: 'info_requested', ...ADMIN, message: MESSAGES.moreInfo });
+      events.sort((a, b) => a.at.localeCompare(b.at));
+      events.push({ at: daysAgo(now, Math.max(0, plan.days - 0), 18), type: 'responded', actor: 'student', message: 'I have uploaded a clearer photo that shows the stamp and the date.' });
+      app.version = 4;
+    }
+    if (plan.status === 'more_info') {
+      events.push({ at: decidedAt, type: 'info_requested', ...ADMIN, message: MESSAGES.moreInfo });
+      app.adminMessage = MESSAGES.moreInfo;
+      app.version = 3;
+    }
+    if (plan.status === 'rejected') {
+      events.push({ at: decidedAt, type: 'rejected', ...ADMIN, message: MESSAGES.rejected });
+      app.adminMessage = MESSAGES.rejected;
+      app.nextStep = MESSAGES.rejectedNextStep;
+      app.version = 3;
+    }
+    if (plan.status === 'approved' || plan.status === 'revoked') {
+      events.push({ at: decidedAt, type: 'approved', ...ADMIN });
+      const validUntil =
+        plan.code === 'open' ? null
+        : plan.code === 'expiring' ? new Date(now.getTime() + (3 + i % 8) * 86_400_000).toISOString()
+        : plan.code === 'expired' ? new Date(now.getTime() - (5 + i) * 86_400_000).toISOString()
+        : endOfSemester(now);
+      app.validUntil = validUntil;
+      app.version = 3;
+      const code: PriorityCode = {
+        code: generatePriorityCode(),
+        studentId: id,
+        applicationId: app.id,
+        issuedAt: decidedAt,
+        validUntil,
+        status: 'active',
+        ...(plan.code !== 'expired' ? { lastUsedAt: daysAgo(now, 1 + (i % 5), 13) } : {}),
+      };
+      if (plan.status === 'revoked') {
+        const at = daysAgo(now, Math.max(0, plan.days - 20), 11);
+        events.push({ at, type: 'revoked', ...ADMIN, message: MESSAGES.revoked });
+        app.adminMessage = MESSAGES.revoked;
+        app.version = 4;
+        code.status = 'revoked';
+        code.revokedReason = MESSAGES.revoked;
+      }
+      codes.push(code);
+    }
+    applications.push(app);
+  });
+  // One waiting application whose scan can't be opened, for the "failed to load" state.
+  const broken = applications.find((a) => a.id === 'app_seed4');
+  const brokenEvidence: string[] = [];
+  if (broken) {
+    const file: EvidenceFile = { id: 'ev_seed_broken', name: 'scan-0042.pdf', sizeBytes: 1_920_440, mime: 'application/pdf', uploadedAt: broken.events[1]!.at };
+    broken.evidence.push(file);
+    brokenEvidence.push(file.id);
+  }
+  return { students, applications, codes, brokenEvidence };
+}
+
 /** Student-facing administrator messages used by seeds and dev controls. */
 export const MESSAGES = {
   moreInfo:
@@ -212,9 +356,10 @@ export const MESSAGES = {
 export function seedDb(size: DevDataSize, now: Date = new Date()): MockDb {
   const servedToday = 30;
   const { tickets, sequence } = syntheticWaiting(size, now, servedToday);
-  const { applications, codes } = personaApplications(now);
+  const personas = personaApplications(now);
+  const applicants = applicantSeed(now);
   return {
-    schema: 2,
+    schema: 3,
     version: 1,
     sequence,
     service: {
@@ -229,12 +374,13 @@ export function seedDb(size: DevDataSize, now: Date = new Date()): MockDb {
       { id: 'ctr_2', label: '2', open: true, simulated: true },
       { id: 'ctr_3', label: '3', open: false, simulated: false },
     ],
-    students: STUDENTS.map((s) => ({ ...s })),
+    students: [...STUDENTS.map((s) => ({ ...s })), ...applicants.students],
     staff: STAFF.map((s) => ({ ...s })),
     speaker: { state: 'online', lastSeenAt: now.toISOString(), history: [] },
     tickets,
-    applications,
-    codes,
+    applications: [...personas.applications, ...applicants.applications],
+    codes: [...personas.codes, ...applicants.codes],
+    brokenEvidence: applicants.brokenEvidence,
     dev: { network: 'normal', dataSize: size, clockSpeed: 1 },
   };
 }

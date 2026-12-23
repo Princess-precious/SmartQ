@@ -7,7 +7,14 @@ import { useAnnounce } from './Announcer';
 import { StatusLabel } from './StatusLabel';
 
 /** "Live", "Reconnecting…", or "Offline · updated 10:42 am". Announced once per change. */
-export function ConnectionIndicator({ className }: { className?: string }) {
+export function ConnectionIndicator({
+  className,
+  subject = 'Your ticket',
+}: {
+  className?: string;
+  /** What may be stale, for the spoken message: "Your ticket" for students, "This page" for staff. */
+  subject?: string;
+}) {
   const status = useConnection();
   const announce = useAnnounce();
   const previous = useRef(status?.state);
@@ -19,10 +26,10 @@ export function ConnectionIndicator({ className }: { className?: string }) {
       previous.current = state;
       return;
     }
-    if (state === 'offline') announce('You are offline. Your ticket may be out of date.');
-    if (state === 'live' && previous.current !== 'live') announce('Back online. Your ticket is up to date.');
+    if (state === 'offline') announce(`You are offline. ${subject} may be out of date.`);
+    if (state === 'live' && previous.current !== 'live') announce(`Back online. ${subject} is up to date.`);
     previous.current = state;
-  }, [state, announce]);
+  }, [state, announce, subject]);
 
   if (!status) return null;
   const updated = status.lastUpdatedAt ? `updated ${formatTime(status.lastUpdatedAt)}` : 'not updated yet';

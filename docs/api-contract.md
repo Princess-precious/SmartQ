@@ -66,6 +66,17 @@ interface Application {
   version: number;
 }
 interface PriorityCode { code: string; studentId: string; applicationId: string; issuedAt: string; validUntil: string | null; status: 'active' | 'revoked' | 'expired'; revokedReason?: string; lastUsedAt?: string; }
+// Administrator views (admin role only)
+type AdminListStatus = 'to_review' | 'more_info' | 'approved' | 'rejected' | 'revoked' | 'all';
+interface ApplicationRow { id: string; studentName: string; matricNumber: string; category?: SupportCategory; status: ApplicationStatus; submittedAt: string; responded: boolean; evidenceCount: number; }
+interface Paged<S, T> { status: S; q: string; items: T[]; offset: number; total: number; counts: Record<S, number>; }
+type ApplicationPage = Paged<AdminListStatus, ApplicationRow>;
+interface AdminApplication extends Application { student: { name: string; matricNumber: string; email: string }; code?: PriorityCode; }
+type CodeListStatus = 'active' | 'expiring' | 'expired' | 'revoked' | 'all';
+interface CodeRow { code: string; studentName: string; matricNumber: string; applicationId: string; category?: SupportCategory; issuedAt: string; validUntil: string | null; status: 'active' | 'expiring' | 'expired' | 'revoked'; lastUsedAt?: string; revokedReason?: string; }
+type CodePage = Paged<CodeListStatus, CodeRow>;
+// Ticket also gains `movedToGeneral?: boolean` (set when the student's code is revoked while waiting).
+// New error: 409 `already_decided` (an admin decision sent a stale `version`).
 
 type SpeakerState = 'online' | 'offline' | 'failing';   // failing: heartbeats arrive but playback fails
 interface SpeakerStatus { state: SpeakerState; lastSeenAt?: string; history: { id: string; at: string; text: string; counterLabel: string; kind: 'call' | 'call_again' | 'test' | 'retry'; delivered: boolean }[] }  // newest first, ≤ 20
@@ -132,26 +143,26 @@ Every action returns the fresh `ConsoleView`. Actions on a counter the caller do
 | POST | `/applications/mine/evidence` | student | `multipart/form-data`, one file. Max 10 MB, ≤ 5 files. Errors: `file_too_large`, `file_type`, `too_many_files` |
 | DELETE | `/applications/mine/evidence/:fileId` | student | Draft or `more_info` only |
 | POST | `/applications/mine/submit` | student | From draft or `more_info` (with `{response}`) |
-| GET | `/admin/applications?status&q&cursor&limit` | admin | List rows: `{id, studentName, matricNumber, category, submittedAt, status, evidenceCount}` |
-| GET | `/admin/applications/:id` | admin | Full `Application` + student details |
-| GET | `/admin/evidence/:fileId` | admin | Streams the file. Short-lived signed URL, `Cache-Control: private, no-store` |
-| POST | `/admin/applications/:id/approve` | admin | `{validUntil: string|null}` → returns `PriorityCode` |
-| POST | `/admin/applications/:id/request-info` | admin | `{message}` (required, student-facing) |
-| POST | `/admin/applications/:id/reject` | admin | `{reason, nextStep}` (both required, student-facing) |
+| GET | `/admin/applications?status&q&offset&limit=50` | admin | `ApplicationPage`. `status`: `to_review` (submitted, including responses; oldest first), `more_info`, `approved`, `rejected`, `revoked`, `all` (newest first). `q` matches name or matric. Rows carry no description or files. `counts` per tab for the same `q`. Drafts are never returned |
+| GET | `/admin/applications/:id` | admin | `AdminApplication`: the `Application`, `student {name, matricNumber, email}` and the issued `code` if any. Drafts are `404 not_found` |
+| GET | `/admin/applications/:id/evidence/:fileId` | admin | Streams the file. Short-lived signed URL, `Cache-Control: private, no-store`. `404 not_found` if the file is missing or unreadable |
+| POST | `/admin/applications/:id/approve` | admin | `{version, validUntil}` (`null` = no end date; else in the future) → `PriorityCode` |
+| POST | `/admin/applications/:id/request-info` | admin | `{version, message}` (≥ 20 characters, student-facing, stored as written) |
+| POST | `/admin/applications/:id/reject` | admin | `{version, reason, nextStep}` (each ≥ 20 characters, student-facing). All three decisions: `409 already_decided` if `version` is stale or the application isn't `submitted`; nothing changes |
 
 ### Priority codes
 | Method | Path | Role | Notes |
 |---|---|---|---|
 | GET | `/priority-codes/mine` | student | |
 | POST | `/priority-codes/validate` | student | `{code}` → `{valid: true}` or an error code (see tickets) |
-| GET | `/admin/priority-codes?status&q&cursor` | admin | |
-| POST | `/admin/priority-codes/:code/revoke` | admin | `{reason}` (student-facing) → the application becomes `revoked` |
+| GET | `/admin/priority-codes?status&q&offset&limit=50` | admin | `CodePage`. `status`: `active`, `expiring` (≤ 14 days left), `expired`, `revoked`, `all`; soonest end first. `q` matches name, matric or code |
+| POST | `/admin/priority-codes/:code/revoke` | admin | `{reason}` (≥ 20 characters, student-facing) → the application becomes `revoked`. A waiting priority ticket moves to the general queue at its original join time, with `movedToGeneral: true`. `409 invalid_state` if already revoked or expired |
 
 ### Devices
 | Method | Path | Role | Notes |
 |---|---|---|---|
 | GET | `/devices` | attendant, admin | `Device[]` |
-| GET | `/devices/:id/announcements?limit=20` | attendant | |
+| GET | `/devices/:id/announcements?limit=20` | attendant, admin | Admins read it on the read-only Speaker page |
 | POST | `/devices/:id/test` | attendant | Plays "This is a test of the SmartQ speaker." |
 | POST | `/announcements/:id/retry` | attendant | Replays the text as a new history entry (`kind: retry`); does not change `callCount`. Errors: `not_found` |
 

@@ -7,6 +7,8 @@ import type {
   DevTicketState,
 } from '@/services/contracts';
 import type { CounterRecord, MockDb, TicketRecord } from './db';
+import { approveApplication } from './admin';
+import { clearFiles } from './files';
 import { MESSAGES, PERSONAS, endOfSemester, newCodeFor, seedDb, syntheticWaiting } from './seed';
 import { aheadForNewcomer, latestTicketFor, positionOf, waitingIn } from './selectors';
 import { onSessionChange, sessionUserId, setSession } from './session';
@@ -257,6 +259,15 @@ export function createDevControls(store: MockStore): DevControls {
         db.speaker.state = state;
         if (state !== 'offline') db.speaker.lastSeenAt = new Date().toISOString();
       }),
-    reset: () => store.replace(seedDb('normal')),
+    decideAsOtherAdmin: (applicationId) =>
+      store.update((db) => {
+        const app = db.applications.find((a) => a.id === applicationId);
+        if (app?.status !== 'submitted') return;
+        approveApplication(db, applicationId, 'adm_okafor', { version: app.version, validUntil: endOfSemester(new Date()) }, new Date());
+      }),
+    reset: () => {
+      void clearFiles();
+      store.replace(seedDb('normal'));
+    },
   };
 }

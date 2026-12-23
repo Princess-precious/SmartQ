@@ -32,7 +32,8 @@ export type ServiceErrorCode =
   | 'counter_taken'
   | 'counter_busy'
   | 'too_early'
-  | 'undo_expired';
+  | 'undo_expired'
+  | 'already_decided';
 
 export class ServiceError extends Error {
   constructor(

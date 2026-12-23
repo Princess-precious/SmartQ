@@ -5,8 +5,13 @@
  */
 import type { CodeCheck } from '@/domain/priorityCode';
 import type {
+  AdminApplication,
+  AdminListStatus,
   Announcement,
   Application,
+  ApplicationPage,
+  CodeListStatus,
+  CodePage,
   ConsoleView,
   Counter,
   QueueListKind,
@@ -144,6 +149,38 @@ export interface DeviceService {
   retryAnnouncement(announcementId: string): Promise<Announcement>;
 }
 
+/**
+ * Administrator decisions. Each one sends the `version` the screen showed; if the application
+ * changed since (another admin decided, or the student responded) it fails with `already_decided`
+ * and nothing changes. Messages are student-facing and stored as written.
+ */
+export interface AdminApplicationService {
+  watchList(
+    query: { status: AdminListStatus; q: string; offset: number; limit: number },
+    listener: (page: ApplicationPage) => void,
+  ): Unsubscribe;
+  /** Errors (via `onError`): `not_found`. */
+  watch(id: string, listener: (app: AdminApplication) => void, onError?: (error: unknown) => void): Unsubscribe;
+  /** A short-lived URL for one evidence file. Errors: `not_found` (file missing or unreadable). */
+  evidenceUrl(applicationId: string, fileId: string): Promise<string>;
+  /** `validUntil: null` means no end date. Returns the new code. */
+  approve(id: string, input: { version: number; validUntil: string | null }): Promise<PriorityCode>;
+  requestInfo(id: string, input: { version: number; message: string }): Promise<void>;
+  reject(id: string, input: { version: number; reason: string; nextStep: string }): Promise<void>;
+}
+
+export interface AdminCodeService {
+  watchList(
+    query: { status: CodeListStatus; q: string; offset: number; limit: number },
+    listener: (page: CodePage) => void,
+  ): Unsubscribe;
+  /**
+   * Revokes an active code. A waiting priority ticket moves to the general queue at its
+   * original join time. Errors: `not_found`, `invalid_state` (already revoked or expired).
+   */
+  revoke(code: string, input: { reason: string }): Promise<void>;
+}
+
 /* ---------- development-only controls (mock implementation only) ---------- */
 
 export type DevTicketState =
@@ -198,6 +235,8 @@ export interface DevControls {
   setDataSize(size: DevDataSize): void;
   setClockSpeed(speed: number): void;
   setSpeaker(state: SpeakerState): void;
+  /** Another admin decides the given application now (approve), for conflict testing. */
+  decideAsOtherAdmin(applicationId: string): void;
   reset(): void;
 }
 
@@ -213,6 +252,8 @@ export interface Services {
   staffQueue: StaffQueueService;
   serviceControl: ServiceControlService;
   devices: DeviceService;
+  adminApplications: AdminApplicationService;
+  adminCodes: AdminCodeService;
   /** Present only in development builds. */
   dev?: DevControls;
 }

@@ -12,6 +12,8 @@ import type {
 import { createId } from '@/lib/id';
 import { initials } from '@/lib/format';
 import type {
+  AdminApplicationService,
+  AdminCodeService,
   ApplicationService,
   AuthService,
   CounterService,
@@ -24,7 +26,7 @@ import type {
   Services,
   TicketService,
 } from '@/services/contracts';
-import { ServiceError, type ServiceErrorCode } from '@/services/errors';
+import { isServiceError, ServiceError, type ServiceErrorCode } from '@/services/errors';
 import type { MockDb, TicketRecord } from './db';
 import {
   announce,
@@ -42,6 +44,16 @@ import {
 } from './counters';
 import { createDevControls } from './dev';
 import { Feed } from './feed';
+import {
+  adminApplication,
+  applicationPage,
+  approveApplication,
+  codePage,
+  rejectApplication,
+  requestInfo,
+  revokeCode,
+} from './admin';
+import { deleteFile, loadFile, sampleFor, saveFile } from './files';
 import { Connection, roundTrip, sleep, uploadRate } from './network';
 import { aheadForNewcomer, currentTicketFor, latestTicketFor, publicService } from './selectors';
 import { clearSession, onSessionChange, sessionUserId, setSession } from './session';
@@ -358,6 +370,7 @@ export function createMockServices(options: { dev: boolean }): Services {
         target.evidence.push(evidence);
         target.version += 1;
       });
+      await saveFile(evidence.id, file);
       return evidence;
     },
     async removeEvidence(fileId) {
@@ -368,6 +381,7 @@ export function createMockServices(options: { dev: boolean }): Services {
         app.evidence = app.evidence.filter((f) => f.id !== fileId);
         app.version += 1;
       });
+      void deleteFile(fileId);
     },
     async submit(input) {
       await roundTrip(store);
@@ -496,7 +510,8 @@ export function createMockServices(options: { dev: boolean }): Services {
     },
     async testAnnouncement(counterId) {
       await roundTrip(store);
-      requireStaff(anyStaff);
+      // Admins can watch the speaker but not use it.
+      requireStaff(attendantOnly);
       const now = new Date();
       let result: ReturnType<typeof announce> | undefined;
       store.update((db) => {
@@ -508,7 +523,7 @@ export function createMockServices(options: { dev: boolean }): Services {
     },
     async retryAnnouncement(id) {
       await roundTrip(store);
-      requireStaff(anyStaff);
+      requireStaff(attendantOnly);
       const now = new Date();
       let result: ReturnType<typeof announce> | undefined;
       store.update((db) => {
@@ -518,7 +533,72 @@ export function createMockServices(options: { dev: boolean }): Services {
     },
   };
 
+  const adminOnly = ['admin'] as const;
+  const PAGE_MAX = 100;
+  const isAdmin = () => store.get().staff.some((s) => s.id === sessionUserId() && s.role === 'admin');
+
+  /** Run one admin change against the store; a throw leaves the data untouched. */
+  async function decide<T>(change: (db: MockDb, staffId: string, now: Date) => T): Promise<T> {
+    await roundTrip(store);
+    const staffId = requireStaff(adminOnly);
+    const now = new Date();
+    let result: T | undefined;
+    store.update((db) => {
+      result = change(db, staffId, now);
+    });
+    return result as T;
+  }
+
+  const adminApplications: AdminApplicationService = {
+    watchList({ status, q, offset, limit }, listener) {
+      return feed.watch(
+        (db) => applicationPage(isAdmin() ? db : { ...db, applications: [] }, { status, q, offset, limit: Math.min(limit, PAGE_MAX) }),
+        listener,
+      );
+    },
+    watch(id, listener, onError) {
+      return feed.watch(
+        (db) => {
+          try {
+            requireStaff(adminOnly);
+            return { app: adminApplication(db, id), error: undefined };
+          } catch (error) {
+            return { app: undefined, error: isServiceError(error) ? error.code : ('server_error' as ServiceErrorCode) };
+          }
+        },
+        (value) => {
+          if (value.app) listener(value.app);
+          else onError?.(new ServiceError(value.error ?? 'server_error'));
+        },
+      );
+    },
+    async evidenceUrl(applicationId, fileId) {
+      await roundTrip(store);
+      requireStaff(adminOnly);
+      const db = store.get();
+      const file = adminApplication(db, applicationId).evidence.find((f) => f.id === fileId);
+      if (!file || db.brokenEvidence.includes(fileId)) throw new ServiceError('not_found');
+      const blob = (await loadFile(fileId)) ?? (await sampleFor(file));
+      return URL.createObjectURL(blob);
+    },
+    approve: (id, input) => decide((db, staffId, now) => approveApplication(db, id, staffId, input, now)),
+    requestInfo: (id, input) => decide((db, staffId, now) => requestInfo(db, id, staffId, input, now)),
+    reject: (id, input) => decide((db, staffId, now) => rejectApplication(db, id, staffId, input, now)),
+  };
+
+  const adminCodes: AdminCodeService = {
+    watchList({ status, q, offset, limit }, listener) {
+      return feed.watch(
+        (db, now) => codePage(isAdmin() ? db : { ...db, codes: [] }, { status, q, offset, limit: Math.min(limit, PAGE_MAX) }, now),
+        listener,
+      );
+    },
+    revoke: (code, input) => decide((db, staffId, now) => revokeCode(db, code, staffId, input, now)),
+  };
+
   return {
+    adminApplications,
+    adminCodes,
     auth,
     staffAuth,
     counters,

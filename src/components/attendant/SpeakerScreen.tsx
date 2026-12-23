@@ -12,7 +12,7 @@ import { formatElapsed } from '@/lib/staff';
 import { useNow } from '@/lib/useNow';
 import { errorMessage } from '@/services/errorCopy';
 import { useLive, useMe, useServices } from '@/services/react';
-import { AttendantFrame } from './AttendantFrame';
+import { AttendantFrame, useReadOnly } from './AttendantFrame';
 
 const KIND: Record<Announcement['kind'], string> = {
   call: 'Call',
@@ -28,6 +28,7 @@ export function speakerState(speaker: SpeakerStatus) {
 }
 
 function Speaker() {
+  const readOnly = useReadOnly();
   const services = useServices();
   const toast = useToast();
   const announce = useAnnounce();
@@ -80,18 +81,24 @@ function Speaker() {
             ? 'Calls are announced as you make them.'
             : 'Calls still show on students’ screens and their phones alert them. Call numbers out at the counter until the speaker is back.'}
         </p>
-        <div className="mt-6">
-          <Button
-            variant="secondary"
-            icon="speaker"
-            disabled={!mine}
-            loading={busy === 'test'}
-            onClick={() => mine && act('test', () => services.devices.testAnnouncement(mine.id))}
-          >
-            Send test announcement
-          </Button>
-          {!mine ? <p className="mt-2 text-micro text-fg-subtle">Choose a counter on the console to send a test.</p> : null}
-        </div>
+        {readOnly ? (
+          <p className="mt-6 text-caption text-fg-muted">
+            You’re viewing as an administrator. Attendants send tests and replays from their counters.
+          </p>
+        ) : (
+          <div className="mt-6">
+            <Button
+              variant="secondary"
+              icon="speaker"
+              disabled={!mine}
+              loading={busy === 'test'}
+              onClick={() => mine && act('test', () => services.devices.testAnnouncement(mine.id))}
+            >
+              Send test announcement
+            </Button>
+            {!mine ? <p className="mt-2 text-micro text-fg-subtle">Choose a counter on the console to send a test.</p> : null}
+          </div>
+        )}
       </section>
 
       <section aria-labelledby="history-title" className="rounded-lg border border-border bg-surface p-5 md:p-6 lg:col-span-7">
@@ -121,7 +128,8 @@ function Speaker() {
                 ) : (
                   <span className="ml-20 flex items-center gap-3 sm:ml-0">
                     <StatusLabel glyph="alert" tone="danger">Not played</StatusLabel>
-                    {item.kind !== 'test' &&
+                    {!readOnly &&
+                    item.kind !== 'test' &&
                     // Already played later (history is newest first): nothing left to replay.
                     !status.history.slice(0, index).some((later) => later.delivered && later.text === item.text) ? (
                       <Button

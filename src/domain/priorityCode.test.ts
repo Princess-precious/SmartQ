@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkPriorityCode,
+  codeStatusAt,
+  endOfSemester,
   generatePriorityCode,
   isWellFormedPriorityCode,
   normalizePriorityCode,
@@ -46,5 +48,20 @@ describe('priority codes', () => {
 
   it('treats a null end date as no expiry', () => {
     expect(checkPriorityCode('7K4M-29QX', { ...record, validUntil: null }, 's1', now)).toEqual({ ok: true });
+  });
+});
+
+describe('endOfSemester and codeStatusAt', () => {
+  it('rolls to next year once this year’s end has passed', () => {
+    expect(new Date(endOfSemester(new Date(2026, 11, 23))).getFullYear()).toBe(2027);
+    expect(new Date(endOfSemester(new Date(2027, 2, 1))).getMonth()).toBe(4);
+  });
+  it('labels expiring, expired and open-ended codes', () => {
+    const now = new Date('2027-01-01T12:00:00Z');
+    const base = { code: 'X', studentId: 's', applicationId: 'a', issuedAt: '2026-09-01T00:00:00Z', status: 'active' as const };
+    expect(codeStatusAt({ ...base, validUntil: null }, now)).toBe('active');
+    expect(codeStatusAt({ ...base, validUntil: '2027-01-10T00:00:00Z' }, now)).toBe('expiring');
+    expect(codeStatusAt({ ...base, validUntil: '2026-12-31T00:00:00Z' }, now)).toBe('expired');
+    expect(codeStatusAt({ ...base, validUntil: '2027-05-30T00:00:00Z' }, now)).toBe('active');
   });
 });

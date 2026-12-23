@@ -82,6 +82,13 @@ export function WaitingView({ current, alertsOn, onAlerts, onLeave, leaving }: W
         </p>
       </div>
 
+      {ticket.movedToGeneral && ticket.queue === 'general' ? (
+        <Banner tone="warning" title="You're now in the general queue">
+          Your priority code was revoked, so your ticket moved to the general queue. You keep your place by the time you
+          joined. Open Priority access to see why.
+        </Banner>
+      ) : null}
+
       {paused ? (
         <Banner tone="warning" icon="pause" title="Serving is paused">
           {position.wait.kind === 'paused' && position.wait.reason === 'no_counters'

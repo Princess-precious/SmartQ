@@ -105,16 +105,25 @@ const SPEEDS = [
   { value: 10, label: '10×' },
 ] as const;
 
-function Panel({ dev }: { dev: DevControls }) {
+function Panel({ dev, pathname }: { dev: DevControls; pathname: string }) {
   const [snapshot, setSnapshot] = useState<DevSnapshot>();
   useEffect(() => dev.watch(setSnapshot), [dev]);
   if (!snapshot) return null;
   const persona = dev.personas.find((p) => p.id === snapshot.personaId);
   const notStudent = persona?.role !== 'student';
   const first = (label: string) => label.split(' ')[0] ?? label;
+  const reviewing = /^\/admin\/applications\/([^/]+)$/.exec(pathname)?.[1];
 
   return (
     <div className="grid gap-5">
+      {reviewing ? (
+        <div className="grid gap-2">
+          <p className="text-micro font-medium text-fg-subtle">This application (as Tolu Okafor, the second admin)</p>
+          <Button variant="secondary" size="sm" onClick={() => dev.decideAsOtherAdmin(reviewing)}>
+            Another admin approves it now
+          </Button>
+        </div>
+      ) : null}
       <Options
         label="Student (this tab only)"
         options={[
@@ -160,7 +169,8 @@ function Panel({ dev }: { dev: DevControls }) {
 export function DevPanel() {
   const { dev } = useServices();
   const [open, setOpen] = useState(false);
-  const staffPage = /^\/(attendant|admin|staff)/.test(usePathname());
+  const pathname = usePathname();
+  const staffPage = /^\/(attendant|admin|staff)/.test(pathname);
   // Alt+Shift+D also opens the panel when a full-screen modal makes the button inert.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -185,7 +195,7 @@ export function DevPanel() {
         DEV
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} variant="sheet" title="Development controls">
-        <Panel dev={dev} />
+        <Panel dev={dev} pathname={pathname} />
       </Dialog>
     </>
   );

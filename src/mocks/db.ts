@@ -57,7 +57,7 @@ export interface CounterRecord {
 }
 
 export interface MockDb {
-  schema: 2;
+  schema: 3;
   version: number;
   /** Last issued daily ticket number. */
   sequence: number;
@@ -75,6 +75,8 @@ export interface MockDb {
   tickets: TicketRecord[];
   applications: Application[];
   codes: PriorityCode[];
+  /** Evidence file ids whose content can't be read (dev: "evidence failed to load"). */
+  brokenEvidence: string[];
   dev: {
     network: DevNetworkMode;
     dataSize: DevDataSize;

@@ -32,4 +32,10 @@ export const RULES = {
   /** Evidence upload limits. */
   maxEvidenceFiles: 5,
   maxEvidenceBytes: 10 * 1024 * 1024,
+  /** Default end of a priority code: the end of the semester (month is 1-based). The admin can change it. */
+  semesterEnd: { month: 5, day: 30 },
+  /** A code with this many days or fewer left is "expiring soon". */
+  codeExpiringDays: 14,
+  /** Shortest student-facing admin message (request info, reject reason, next step, revoke reason). */
+  minAdminMessage: 20,
 } as const;

@@ -1,7 +1,7 @@
-import { AdminPlaceholder } from '@/components/staff/AdminPlaceholder';
+import { OverviewScreen } from '@/components/admin/OverviewScreen';
 
 export const metadata = { title: 'Administrator' };
 
 export default function Page() {
-  return <AdminPlaceholder />;
+  return <OverviewScreen />;
 }

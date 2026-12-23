@@ -34,6 +34,7 @@ const COPY: Record<ServiceErrorCode, string> = {
   counter_busy: 'Finish the current student first: mark them served or missed.',
   too_early: `You can mark a student missed after calling again, or ${RULES.missedAfterSeconds / 60} minutes after the first call.`,
   undo_expired: 'Too late to undo. The next student has already been called.',
+  already_decided: 'Another administrator decided this application first. Nothing you entered was sent.',
 };
 
 export function errorMessage(error: unknown): string {

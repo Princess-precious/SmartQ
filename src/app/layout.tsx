@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import type { ReactNode } from 'react';
@@ -39,7 +40,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <AnnouncerProvider>
             <ToastProvider>
               {children}
-              {process.env.NODE_ENV === 'development' ? <DevPanel /> : null}
+              {process.env.NODE_ENV === 'development' ? (
+                // It reads the pathname, which is runtime data on dynamic routes.
+                <Suspense fallback={null}>
+                  <DevPanel />
+                </Suspense>
+              ) : null}
             </ToastProvider>
           </AnnouncerProvider>
         </ServicesProvider>

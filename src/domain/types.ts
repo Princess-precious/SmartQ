@@ -24,6 +24,8 @@ export interface Ticket {
   missedAt?: string;
   cancelledAt?: string;
   cancelReason?: CancelReason;
+  /** Moved from the priority queue to general because the student's code was revoked. */
+  movedToGeneral?: boolean;
   version: number;
 }
 
@@ -219,3 +221,59 @@ export interface QueuePage {
   offset: number;
   total: number;
 }
+
+/* ---------- administrator ---------- */
+
+/** List tabs. `to_review` is submitted (including students who responded); drafts never reach admins. */
+export type AdminListStatus = 'to_review' | 'more_info' | 'approved' | 'rejected' | 'revoked' | 'all';
+
+/** A list row. No description, impact or files: those are only on the review page. */
+export interface ApplicationRow {
+  id: string;
+  studentName: string;
+  matricNumber: string;
+  category?: SupportCategory;
+  status: ApplicationStatus;
+  /** Latest submission or response. */
+  submittedAt: string;
+  /** The student answered a request for more information. */
+  responded: boolean;
+  evidenceCount: number;
+}
+
+export interface Paged<S extends string, T> {
+  status: S;
+  q: string;
+  items: T[];
+  offset: number;
+  total: number;
+  /** Counts per tab for the same search. */
+  counts: Record<S, number>;
+}
+
+export type ApplicationPage = Paged<AdminListStatus, ApplicationRow>;
+
+export interface AdminApplication extends Application {
+  student: { name: string; matricNumber: string; email: string };
+  /** The code issued from this application, if any. */
+  code?: PriorityCode;
+}
+
+/** Code list tabs. `expiring` is active with ≤ `RULES.codeExpiringDays` left. */
+export type CodeListStatus = 'active' | 'expiring' | 'expired' | 'revoked' | 'all';
+export type CodeRowStatus = 'active' | 'expiring' | 'expired' | 'revoked';
+
+export interface CodeRow {
+  code: string;
+  studentName: string;
+  matricNumber: string;
+  applicationId: string;
+  category?: SupportCategory;
+  issuedAt: string;
+  validUntil: string | null;
+  status: CodeRowStatus;
+  lastUsedAt?: string;
+  revokedReason?: string;
+}
+
+export type CodePage = Paged<CodeListStatus, CodeRow>;

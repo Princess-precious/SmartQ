@@ -1,3 +1,4 @@
+import { RULES } from './rules';
 import type { PriorityCode } from './types';
 
 /** No 0/O, 1/I/L: codes are read aloud and typed on phones. */
@@ -40,4 +41,22 @@ export function checkPriorityCode(
     return { ok: false, reason: 'expired' };
   }
   return { ok: true };
+}
+
+/** The default end of a new code: the next semester end (`RULES.semesterEnd`) after `now`, end of day local. */
+export function endOfSemester(now: Date): string {
+  const { month, day } = RULES.semesterEnd;
+  let end = new Date(now.getFullYear(), month - 1, day, 23, 59, 59);
+  if (end <= now) end = new Date(now.getFullYear() + 1, month - 1, day, 23, 59, 59);
+  return end.toISOString();
+}
+
+/** What a code is today: revoked, expired, expiring soon (≤ `RULES.codeExpiringDays`) or active. */
+export function codeStatusAt(code: PriorityCode, now: Date): 'active' | 'expiring' | 'expired' | 'revoked' {
+  if (code.status === 'revoked') return 'revoked';
+  if (code.status === 'expired') return 'expired';
+  if (!code.validUntil) return 'active';
+  const left = new Date(code.validUntil).getTime() - now.getTime();
+  if (left <= 0) return 'expired';
+  return left <= RULES.codeExpiringDays * 86_400_000 ? 'expiring' : 'active';
 }
