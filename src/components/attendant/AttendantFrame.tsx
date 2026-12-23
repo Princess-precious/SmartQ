@@ -2,7 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { RequireStaff } from '@/components/staff/RequireStaff';
-import { ADMIN_TABS, ATTENDANT_TABS, StaffShell } from '@/components/staff/StaffShell';
+import { ATTENDANT_TABS, StaffShell } from '@/components/staff/StaffShell';
+import { AdminShell } from '@/components/admin/AdminShell';
 import { Skeleton } from '@/components/ui/Feedback';
 import type { Counter } from '@/domain/types';
 import { useLive, useMe } from '@/services/react';
@@ -20,9 +21,7 @@ function Shell({ children }: { children: ReactNode }) {
   const me = useMe();
   if (me.status === 'ready' && me.data?.role === 'admin') {
     return (
-      <StaffShell area="Administrator" home="/admin" tabs={ADMIN_TABS} meta={<span>Read-only</span>}>
-        {children}
-      </StaffShell>
+      <AdminShell meta={<span>Read-only</span>}>{children}</AdminShell>
     );
   }
   return (

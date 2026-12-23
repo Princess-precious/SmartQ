@@ -23,15 +23,6 @@ export const ATTENDANT_TABS: StaffTab[] = [
   { href: '/attendant/speaker', label: 'Speaker' },
 ];
 
-export const ADMIN_TABS: StaffTab[] = [
-  { href: '/admin', label: 'Overview' },
-  { href: '/admin/applications', label: 'Applications', prefix: true },
-  { href: '/admin/priority-students', label: 'Students and codes', prefix: true },
-  // Read-only views of the attendant side; serving stays with attendants.
-  { href: '/attendant/queues', label: 'Queues' },
-  { href: '/attendant/speaker', label: 'Speaker' },
-];
-
 function Tabs({ tabs, className }: { tabs: StaffTab[]; className?: string }) {
   const pathname = usePathname();
   return (

@@ -524,3 +524,20 @@ Plan: `docs/plan-attendant.md`, approved with the recommended answers.
   - `/attendant` redirected to /denied.
 
 **Not verified:** a screen reader on the admin pages, and a real backend (the mock only).
+
+## Admin dashboard layout (done)
+- **Sidebar (`AdminShell`):** the admin pages use a 256 px sidebar from 1024 px, replacing the top tabs.
+  - It holds the wordmark, "Priority access" (Overview, Applications with a live to-review badge, Students and codes) and "Cafeteria · Read-only" (Queues, Speaker).
+  - The top bar names the current section and holds the connection status and account menu.
+  - Below 1024 px, a Menu button opens the same navigation under the top bar. Escape closes it and returns focus; choosing a page closes it.
+- **The overview is a dashboard:**
+  - A row of four live key figures: to review, waiting on students, codes that work, and in the queue now. Each tile links to its list.
+  - Below, a "Waiting longest" table (student, support, sent, waiting) and side cards: "Codes ending soon" and "Cafeteria now".
+- **Layout breakpoints:** with the sidebar taking width, the overview's three columns and the review page's two columns start at 1280 px.
+- **Admins on Queues and Speaker:** these pages render inside the same sidebar shell. `ADMIN_TABS` removed.
+
+**Verified:**
+- Layout at 1440, 1024, 768 and 375 px with no sideways scroll. At 1024 px the dashboard columns were cramped, so they now start at 1280 px.
+- The DEV button no longer covers the sidebar footer.
+- The phone menu works by keyboard.
+- The review page renders next to the sidebar.

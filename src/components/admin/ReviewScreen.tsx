@@ -110,9 +110,9 @@ function Review({ id }: { id: string }) {
 
   if (live.status === 'loading') {
     return (
-      <div className="grid gap-4 lg:grid-cols-12">
-        <Skeleton className="h-[70vh] lg:col-span-7" />
-        <Skeleton className="h-96 lg:col-span-5" />
+      <div className="grid gap-4 xl:grid-cols-12">
+        <Skeleton className="h-[70vh] xl:col-span-7" />
+        <Skeleton className="h-96 xl:col-span-5" />
       </div>
     );
   }
@@ -146,8 +146,8 @@ function Review({ id }: { id: string }) {
         <Icon name="arrow-left" size={16} /> Applications
       </Link>
 
-      <div className="grid items-start gap-4 lg:grid-cols-12">
-        <div className="grid min-w-0 gap-4 lg:order-2 lg:col-span-5">
+      <div className="grid items-start gap-4 xl:grid-cols-12">
+        <div className="grid min-w-0 gap-4 xl:order-2 xl:col-span-5">
           <section
             aria-labelledby="applicant-name"
             data-surface="paper"
@@ -253,7 +253,7 @@ function Review({ id }: { id: string }) {
           </section>
         </div>
 
-        <div className="min-w-0 lg:order-1 lg:col-span-7">
+        <div className="min-w-0 xl:order-1 xl:col-span-7">
           <EvidenceViewer key={app.id} applicationId={app.id} files={app.evidence} />
         </div>
       </div>

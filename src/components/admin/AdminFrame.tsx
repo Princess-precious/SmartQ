@@ -2,8 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { RequireStaff } from '@/components/staff/RequireStaff';
-import { ADMIN_TABS, StaffShell } from '@/components/staff/StaffShell';
 import { Skeleton } from '@/components/ui/Feedback';
+import { AdminShell } from './AdminShell';
 
 /** Guard and shell for every administrator page. */
 export function AdminFrame({ children }: { children: ReactNode }) {
@@ -11,14 +11,12 @@ export function AdminFrame({ children }: { children: ReactNode }) {
     <RequireStaff
       role="admin"
       fallback={
-        <StaffShell area="Administrator" home="/admin" tabs={ADMIN_TABS}>
+        <AdminShell>
           <Skeleton className="h-96" />
-        </StaffShell>
+        </AdminShell>
       }
     >
-      <StaffShell area="Administrator" home="/admin" tabs={ADMIN_TABS}>
-        {children}
-      </StaffShell>
+      <AdminShell>{children}</AdminShell>
     </RequireStaff>
   );
 }
