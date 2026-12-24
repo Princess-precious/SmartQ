@@ -121,7 +121,7 @@ function Hub() {
 
   if (data?.status === 'approved' && code?.status === 'active') {
     return (
-      <StatusPage back={BACK} actions={<ButtonLink href="/join" size="lg" fullWidth>Join the priority queue</ButtonLink>} detail={history}>
+      <StatusPage back={BACK} actions={<ButtonLink href="/scan" size="lg" fullWidth>Scan to join the priority queue</ButtonLink>} detail={history}>
         <CodeCard code={code} />
       </StatusPage>
     );

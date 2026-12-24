@@ -8,6 +8,7 @@ import { StatusLabel } from '@/components/ui/StatusLabel';
 import type { ConsoleView, StaffTicketView } from '@/domain/types';
 import { formatTime, minutesBetween } from '@/lib/format';
 import { formatElapsed } from '@/lib/staff';
+import { useMe } from '@/services/react';
 
 function Panel({ title, id, aside, children }: { title: string; id: string; aside?: ReactNode; children: ReactNode }) {
   return (
@@ -62,6 +63,37 @@ export function UpNextPanel({ view, now }: { view: ConsoleView; now: Date | null
         <ol className="-my-3 divide-y divide-border">
           {view.upNext.map((ticket) => (
             <QueueRow key={ticket.id} ticket={ticket} now={now} />
+          ))}
+        </ol>
+      )}
+    </Panel>
+  );
+}
+
+/** The last services ended here: who ended them, so a handover or complaint can be checked. */
+export function RecentPanel({ view }: { view: ConsoleView }) {
+  const me = useMe();
+  const myId = me.status === 'ready' ? me.data?.id : undefined;
+  return (
+    <Panel title="Recent services" id="recent-services">
+      {view.recent.length === 0 ? (
+        <p className="text-body text-fg-muted">No services ended at this counter yet today.</p>
+      ) : (
+        <ol className="-my-3 divide-y divide-border">
+          {view.recent.map((r) => (
+            <li key={r.ticketId} className="flex items-center gap-4 py-3">
+              <span className="tabular w-14 shrink-0 text-title-sm font-semibold text-fg">{r.number}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body text-fg">{r.studentName}</span>
+                <span className="tabular block text-micro text-fg-subtle">
+                  {r.outcome === 'served' ? 'Ended' : 'Missed'} {formatTime(r.endedAt)}
+                  {r.calledAt ? ` · ${formatElapsed(Date.parse(r.endedAt) - Date.parse(r.calledAt))} at the counter` : ''}
+                </span>
+              </span>
+              <span className="shrink-0 text-right text-micro text-fg-muted">
+                {r.endedBy === 'auto' ? 'Automatically' : r.endedBy ? (r.endedBy.id === myId ? 'By you' : `By ${r.endedBy.name.split(' ')[0]}`) : ''}
+              </span>
+            </li>
           ))}
         </ol>
       )}

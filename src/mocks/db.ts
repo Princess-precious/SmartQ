@@ -1,12 +1,14 @@
 import type {
+  AccountStatus,
   Announcement,
+  CafeteriaSettings,
   Application,
   PriorityCode,
   ServiceState,
   SpeakerState,
   Ticket,
 } from '@/domain/types';
-import type { DevDataSize, DevNetworkMode } from '@/services/contracts';
+import type { DevDataSize, DevLocationMode, DevNetworkMode } from '@/services/contracts';
 
 export interface StudentRecord {
   id: string;
@@ -15,6 +17,12 @@ export interface StudentRecord {
   email: string;
   /** Mock only. Never store passwords like this outside a mock. */
   password: string;
+  status: AccountStatus;
+  createdAt: string;
+  decidedAt?: string;
+  decidedBy?: string;
+  /** Why it was rejected or suspended, for administrators. */
+  note?: string;
 }
 
 export interface TicketRecord extends Ticket {
@@ -23,6 +31,8 @@ export interface TicketRecord extends Ticket {
   aheadAtJoin: number;
   /** Hidden from the student's view once they dismiss a finished ticket. */
   dismissed?: boolean;
+  /** Who ended the service (served or missed): a staff id, or `auto` for the automatic end. */
+  endedBy?: string;
 }
 
 export interface StaffRecord {
@@ -57,7 +67,7 @@ export interface CounterRecord {
 }
 
 export interface MockDb {
-  schema: 3;
+  schema: 4;
   version: number;
   /** Last issued daily ticket number. */
   sequence: number;
@@ -68,6 +78,7 @@ export interface MockDb {
     priorityStreak: number;
     durations: number[];
   };
+  settings: CafeteriaSettings;
   counters: CounterRecord[];
   students: StudentRecord[];
   staff: StaffRecord[];
@@ -79,6 +90,8 @@ export interface MockDb {
   brokenEvidence: string[];
   dev: {
     network: DevNetworkMode;
+    /** Missing in older stored data: treated as `cafeteria`. */
+    location?: DevLocationMode;
     dataSize: DevDataSize;
     clockSpeed: number;
   };

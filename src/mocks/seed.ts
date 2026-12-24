@@ -1,3 +1,4 @@
+import { DEFAULT_SETTINGS } from '@/domain/settings';
 import { endOfSemester, generatePriorityCode } from '@/domain/priorityCode';
 import type { Application, ApplicationEvent, EvidenceFile, EvidenceMime, PriorityCode, QueueKind, SupportCategory } from '@/domain/types';
 import { createId } from '@/lib/id';
@@ -36,6 +37,8 @@ const STUDENTS: StudentRecord[] = [
     matricNumber: 'CU/22/CSC/0142',
     email: 'ada.nwosu@students.clifforduni.edu.ng',
     password: DEMO_PASSWORD,
+    status: 'approved',
+    createdAt: '2026-09-08T09:00:00.000Z',
   },
   {
     id: 'stu_ibrahim',
@@ -43,6 +46,8 @@ const STUDENTS: StudentRecord[] = [
     matricNumber: 'CU/21/ACC/0388',
     email: 'ibrahim.bello@students.clifforduni.edu.ng',
     password: DEMO_PASSWORD,
+    status: 'approved',
+    createdAt: '2026-09-08T09:00:00.000Z',
   },
   {
     id: 'stu_chidinma',
@@ -50,6 +55,8 @@ const STUDENTS: StudentRecord[] = [
     matricNumber: 'CU/23/NUR/0019',
     email: 'chidinma.okonkwo-eze@students.clifforduni.edu.ng',
     password: DEMO_PASSWORD,
+    status: 'approved',
+    createdAt: '2026-09-08T09:00:00.000Z',
   },
 ];
 
@@ -268,6 +275,8 @@ export function applicantSeed(now: Date): {
       matricNumber: `CU/${21 + (i % 4)}/${DEPTS[i % DEPTS.length]}/${String(200 + i * 13).padStart(4, '0')}`,
       email: `${first?.toLowerCase()}.${last?.toLowerCase()}@students.clifforduni.edu.ng`,
       password: createId('nopass'),
+      status: 'approved',
+      createdAt: daysAgo(now, plan.days + 30, 10),
     });
     const category = categories[i % categories.length] ?? 'health';
     const stories = STORIES[category];
@@ -353,14 +362,49 @@ export const MESSAGES = {
     'Your priority access has ended because the recovery period in your letter has passed. Thank you for letting us know you are back on your feet.',
 } as const;
 
+/** Sign-ups waiting for approval, plus one rejected and one suspended account. They can't sign in. */
+export function accountSeed(now: Date): StudentRecord[] {
+  const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+  const base = (id: string, name: string, matricNumber: string, h: number): StudentRecord => ({
+    id,
+    name,
+    matricNumber,
+    email: `${name.toLowerCase().replace(/ /g, '.')}@students.clifforduni.edu.ng`,
+    password: DEMO_PASSWORD,
+    status: 'pending',
+    createdAt: hoursAgo(h),
+  });
+  return [
+    base('stu_new_kemi', 'Kemi Adeleke', 'CU/25/MCB/0031', 1),
+    base('stu_new_musa', 'Musa Garba', 'CU/25/ECO/0117', 5),
+    base('stu_new_nkem', 'Nkem Obiora', 'CU/24/LAW/0062', 26),
+    base('stu_new_tari', 'Tari Ebiye', 'CU/25/CSC/0208', 50),
+    {
+      ...base('stu_rej_sam', 'Samuel Ade', 'CU/19/PHY/0004', 120),
+      status: 'rejected',
+      decidedAt: hoursAgo(96),
+      decidedBy: 'adm_udo',
+      note: 'This matric number belongs to a student who graduated in 2023. Visit Student Affairs if this is a mistake.',
+    },
+    {
+      ...base('stu_sus_rita', 'Rita Okoro', 'CU/22/BCH/0150', 400),
+      status: 'suspended',
+      decidedAt: hoursAgo(30),
+      decidedBy: 'adm_okafor',
+      note: 'Suspended while we check reports of tickets being taken for other students. Visit the cafeteria office.',
+    },
+  ];
+}
+
 export function seedDb(size: DevDataSize, now: Date = new Date()): MockDb {
   const servedToday = 30;
   const { tickets, sequence } = syntheticWaiting(size, now, servedToday);
   const personas = personaApplications(now);
   const applicants = applicantSeed(now);
   return {
-    schema: 3,
+    schema: 4,
     version: 1,
+    settings: { ...DEFAULT_SETTINGS, location: { ...DEFAULT_SETTINGS.location }, version: 1, updatedAt: now.toISOString() },
     sequence,
     service: {
       state: 'open',
@@ -374,7 +418,7 @@ export function seedDb(size: DevDataSize, now: Date = new Date()): MockDb {
       { id: 'ctr_2', label: '2', open: true, simulated: true },
       { id: 'ctr_3', label: '3', open: false, simulated: false },
     ],
-    students: [...STUDENTS.map((s) => ({ ...s })), ...applicants.students],
+    students: [...STUDENTS.map((s) => ({ ...s })), ...applicants.students, ...accountSeed(now)],
     staff: STAFF.map((s) => ({ ...s })),
     speaker: { state: 'online', lastSeenAt: now.toISOString(), history: [] },
     tickets,

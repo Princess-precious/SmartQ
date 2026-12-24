@@ -99,8 +99,8 @@ function Ticket() {
 
   return (
     <FocusPage>
-      <EmptyState title="You're not in the queue" action={<ButtonLink href="/join" size="lg">Join the queue</ButtonLink>}>
-        Join from your phone and we&apos;ll alert you when it&apos;s your turn.
+      <EmptyState title="You're not in the queue" action={<ButtonLink href="/scan" size="lg">Scan to join</ButtonLink>}>
+        Scan the QR code at the cafeteria to get a number. We&apos;ll alert you when it&apos;s your turn.
       </EmptyState>
     </FocusPage>
   );

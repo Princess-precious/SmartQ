@@ -23,7 +23,7 @@ const TABS: AdminListStatus[] = ['to_review', 'more_info', 'approved', 'rejected
 const EMPTY: Record<AdminListStatus, { title: string; body: string }> = {
   to_review: { title: 'Nothing to review', body: 'New applications and students’ replies appear here.' },
   more_info: { title: 'No one is being asked for more information', body: 'Applications you send back to students wait here.' },
-  approved: { title: 'No approved applications', body: 'Approved students and their codes also appear under Students and codes.' },
+  approved: { title: 'No approved applications', body: 'Approved students and their codes also appear under Priority codes.' },
   rejected: { title: 'No rejected applications', body: '' },
   revoked: { title: 'No revoked codes', body: '' },
   all: { title: 'No applications yet', body: 'Students apply from the Priority access page.' },

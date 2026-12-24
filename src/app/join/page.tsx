@@ -1,7 +1,6 @@
-import { JoinScreen } from '@/components/join/JoinScreen';
+import { redirect } from 'next/navigation';
 
-export const metadata = { title: 'Join the queue' };
-
+/** Joining now happens by scanning the QR code at the cafeteria. Old links land on the scanner. */
 export default function JoinPage() {
-  return <JoinScreen />;
+  redirect('/scan');
 }

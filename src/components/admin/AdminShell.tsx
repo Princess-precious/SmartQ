@@ -8,7 +8,7 @@ import { OfflineBanner } from '@/components/student/OfflineBanner';
 import { Wordmark } from '@/components/student/Wordmark';
 import { ConnectionIndicator } from '@/components/ui/ConnectionIndicator';
 import { Icon, type IconName } from '@/components/ui/Icon';
-import type { ApplicationPage } from '@/domain/types';
+import type { AccountPage, ApplicationPage } from '@/domain/types';
 import { cn } from '@/lib/cn';
 import { useLive, useMe } from '@/services/react';
 
@@ -18,16 +18,22 @@ interface NavItem {
   icon: IconName;
   /** Also current on pages below it, e.g. one application under Applications. */
   prefix?: boolean;
-  badge?: 'to_review';
+  badge?: 'to_review' | 'pending_accounts';
 }
 
 const GROUPS: { title: string; note?: string; items: NavItem[] }[] = [
   {
-    title: 'Priority access',
+    title: 'Students',
     items: [
       { href: '/admin', label: 'Overview', icon: 'grid' },
+      { href: '/admin/students', label: 'Student accounts', icon: 'users', prefix: true, badge: 'pending_accounts' },
+    ],
+  },
+  {
+    title: 'Priority access',
+    items: [
       { href: '/admin/applications', label: 'Applications', icon: 'inbox', prefix: true, badge: 'to_review' },
-      { href: '/admin/priority-students', label: 'Students and codes', icon: 'key', prefix: true },
+      { href: '/admin/priority-students', label: 'Priority codes', icon: 'key', prefix: true },
     ],
   },
   {
@@ -36,6 +42,13 @@ const GROUPS: { title: string; note?: string; items: NavItem[] }[] = [
     items: [
       { href: '/attendant/queues', label: 'Queues', icon: 'list' },
       { href: '/attendant/speaker', label: 'Speaker', icon: 'speaker' },
+    ],
+  },
+  {
+    title: 'Setup',
+    items: [
+      { href: '/attendant/check-in-qr', label: 'Check-in QR', icon: 'grid' },
+      { href: '/admin/settings', label: 'Settings', icon: 'sliders' },
     ],
   },
 ];
@@ -47,9 +60,17 @@ function useToReview(): number | undefined {
   return page.status === 'ready' ? page.data.counts.to_review : undefined;
 }
 
+function usePendingAccounts(): number | undefined {
+  const page = useLive<AccountPage>((s, l) => s.adminAccounts.watchList({ status: 'pending', q: '', offset: 0, limit: 1 }, l));
+  return page.status === 'ready' ? page.data.counts.pending : undefined;
+}
+
+const BADGE_TEXT = { to_review: ' to review', pending_accounts: ' waiting for approval' } as const;
+
 function Nav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   const toReview = useToReview();
+  const pendingAccounts = usePendingAccounts();
   return (
     <nav aria-label="Administrator" className="grid gap-6">
       {GROUPS.map((group) => (
@@ -61,7 +82,7 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
           <ul className="mt-2 grid gap-0.5">
             {group.items.map((item) => {
               const current = pathname === item.href || (!!item.prefix && pathname.startsWith(`${item.href}/`));
-              const count = item.badge === 'to_review' ? toReview : undefined;
+              const count = item.badge === 'to_review' ? toReview : item.badge === 'pending_accounts' ? pendingAccounts : undefined;
               return (
                 <li key={item.href}>
                   <Link
@@ -78,7 +99,7 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
                     {count ? (
                       <span className="tabular rounded-full bg-primary px-2 py-0.5 text-micro font-semibold text-fg-inverse">
                         {count}
-                        <span className="sr-only"> to review</span>
+                        {item.badge ? <span className="sr-only">{BADGE_TEXT[item.badge]}</span> : null}
                       </span>
                     ) : null}
                   </Link>

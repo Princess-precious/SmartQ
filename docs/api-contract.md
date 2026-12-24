@@ -83,6 +83,19 @@ interface SpeakerStatus { state: SpeakerState; lastSeenAt?: string; history: { i
 // The mock serves one speaker as SpeakerStatus. The fuller Device/Announcement shapes below are for several devices.
 type DeviceStatus = 'online' | 'offline';
 interface Announcement { id: string; ticketNumber: string; counterLabel: string; status: 'pending' | 'played' | 'failed'; failureReason?: 'audio_error' | 'busy' | 'timeout' | 'offline'; createdAt: string; }
+type AccountStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+interface AccountRow { id: string; name: string; matricNumber: string; email: string; status: AccountStatus; createdAt: string; decidedAt?: string; note?: string; inQueue: boolean; }
+type AccountPage = Paged<AccountStatus | 'all', AccountRow>;
+interface CafeteriaSettings {
+  requireApproval: boolean;          // sign-ups wait for an admin
+  rememberDays: number;              // 1–90; "Remember me" session length, renewed on each visit
+  location: { lat: number; lng: number };
+  radiusMeters: number;              // 50–2000
+  requireLocation: boolean;
+  qrRotateSeconds: number;           // 30–900
+  autoEndMinutes: number | null;     // 1–60, or null for attendant-only
+  version: number; updatedAt: string; updatedBy?: string;
+}
 interface Device { id: string; name: string; status: DeviceStatus; lastHeartbeatAt?: string; rssi?: number; firmware?: string; lastAnnouncement?: Announcement; }
 ```
 
@@ -91,8 +104,8 @@ interface Device { id: string; name: string; status: DeviceStatus; lastHeartbeat
 ### Auth
 | Method | Path | Role | Notes |
 |---|---|---|---|
-| POST | `/auth/students/register` | — | `{name, matricNumber, email, password}` → 201. Errors: `matric_taken`, `email_taken`, `weak_password` |
-| POST | `/auth/sign-in` | — | `{identifier, password, audience: 'student'|'staff'}`. Students use matric number or email; staff use their staff email. Errors: `invalid_credentials`, `wrong_audience` |
+| POST | `/auth/students/register` | — | `{name, matricNumber, email, password}` → 201 `{status: 'approved', me}` (signed in) or `{status: 'pending'}` (no session; when `requireApproval` is on). Errors: `matric_taken`, `email_taken`, `weak_password` |
+| POST | `/auth/sign-in` | — | `{identifier, password, audience: 'student'|'staff', remember: boolean}`. Sets an HttpOnly, Secure, SameSite=Lax session cookie. With `remember` the session ends after `rememberDays` (Settings, default 30) without a request; without it, after 12 hours idle. Every authenticated request slides the end forward. An expired session gets 401 with `reason: 'expired'`; a revoked one (suspended, rejected, deleted) gets 401 with `reason: 'revoked'`, so the sign-in page can explain. Students use matric number or email; staff use their staff email. Errors: `invalid_credentials`, `wrong_audience`, and for students with a correct password `account_pending`, `account_rejected`, `account_suspended` (checked after the password so a guess doesn't reveal the status) |
 | POST | `/auth/sign-out` | any | |
 | GET | `/me` | any | `{id, name, role, initials, counterId?}`, or 401 |
 
@@ -128,6 +141,9 @@ Every action returns the fresh `ConsoleView`. Actions on a counter the caller do
 | POST | `/counters/:id/served` | Marks the current ticket served without calling the next. Optional body `{expectCurrent}` as for call-next |
 | POST | `/counters/:id/missed` | Allowed if `callCount >= 2` or 120 s since the first call, else `409 too_early`. Optional body `{expectCurrent}` as for call-next |
 
+**Ending a service:** "End service" in the console is `call-next` with `completeCurrent: true` (or `served` without calling next). Each served or missed ticket records `endedBy` (the staff id, or `auto`). `ConsoleView` adds `recent: ServiceRecord[]` (the last 5 ended at that counter, newest first: `{ticketId, number, studentName, outcome: 'served'|'missed', calledAt?, endedAt, endedBy: 'auto' | {id, name} | null}`) and `autoEndAt?` (when the current service will end on its own).
+**Automatic end:** when `autoEndMinutes` is set, the server ends a service at an attendant-run counter that many minutes after the first call: it is marked served with `endedBy: 'auto'`, and if the queue is open and someone is waiting, the next student is called and announced. This can't be undone. It is pushed as `console.updated`.
+
 ### Staff queues and service controls
 | Method | Path | Role | Notes |
 |---|---|---|---|
@@ -158,6 +174,33 @@ Every action returns the fresh `ConsoleView`. Actions on a counter the caller do
 | GET | `/admin/priority-codes?status&q&offset&limit=50` | admin | `CodePage`. `status`: `active`, `expiring` (≤ 14 days left), `expired`, `revoked`, `all`; soonest end first. `q` matches name, matric or code |
 | POST | `/admin/priority-codes/:code/revoke` | admin | `{reason}` (≥ 20 characters, student-facing) → the application becomes `revoked`. A waiting priority ticket moves to the general queue at its original join time, with `movedToGeneral: true`. `409 invalid_state` if already revoked or expired |
 
+### Student accounts (admin)
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/admin/students?status&q&offset&limit=50` | admin | `AccountPage`. `status`: `pending` (default, oldest first), `approved`, `rejected`, `suspended`, `all` (by name). `q` matches name, matric or email |
+| POST | `/admin/students` | admin | `{name, matricNumber, email, password}` → 201 `AccountRow`, already approved. Errors: `matric_taken`, `email_taken`, `weak_password` |
+| PATCH | `/admin/students/:id` | admin | `{name, matricNumber, email}`. Same uniqueness errors (case-insensitive) |
+| POST | `/admin/students/:id/approve` | admin | From `pending`. `409 invalid_state` otherwise |
+| POST | `/admin/students/:id/reject` | admin | From `pending`. `{note}` (≥ 20 characters, kept for admins) |
+| POST | `/admin/students/:id/suspend` | admin | From `approved`. `{note}`. Revokes every session of the student and cancels a waiting ticket (`cancelReason: staff`). `409 student_at_counter` while one is called |
+| POST | `/admin/students/:id/reinstate` | admin | From `rejected` or `suspended` → `approved`. Old sessions stay revoked |
+| DELETE | `/admin/students/:id` | admin | Permanent: the account, its sessions, tickets, applications, evidence files and codes. `409 student_at_counter` while one is called |
+
+### Settings
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/settings` | any | `CafeteriaSettings` (the check-in page needs the location and radius) |
+| PUT | `/admin/settings` | admin | `CafeteriaSettings` without `updatedAt`/`updatedBy`, with the `version` the form loaded. `409 settings_changed` if stale; `422 invalid_state` if out of range |
+
+### Check-in
+Tickets are issued only through check-in; the old `POST /tickets` join is for internal use only.
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/check-in/display` | attendant, admin | `{code, path, changesAt, rotateSeconds}`. `code` is 6 characters from `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, `HMAC(secret, floor(now / qrRotateSeconds))`. Also pushed as `checkin.display` |
+| POST | `/check-in/scan` | — | `{code}` → `{pass, expiresAt}`. Accepts the current and previous code. `pass` is signed and lasts 10 minutes, so a student can sign in first. Errors: `checkin_code_expired` (a recent but old code), `checkin_code_invalid` |
+| POST | `/check-in/join` | student | `{pass, position: {lat, lng, accuracy} | null}` → `CurrentTicket`. When `requireLocation`: inside `radiusMeters` passes; outside with `accuracy > radiusMeters` is `location_inaccurate`, otherwise `location_too_far`. A working priority code puts the ticket in the priority queue. Returns the existing ticket if one is active. Errors: `checkin_pass_expired`, `location_required`, `location_too_far`, `location_inaccurate`, `queue_closed`. The server must check the position itself; the browser's reading can be faked, so this deters rather than proves |
+
 ### Devices
 | Method | Path | Role | Notes |
 |---|---|---|---|
@@ -181,6 +224,9 @@ Every action returns the fresh `ConsoleView`. Actions on a counter the caller do
 | `priority_code.updated` | owning student, admins | `PriorityCode` |
 | `device.updated` | staff | `Device` |
 | `announcement.updated` | staff | `Announcement` |
+| `account.updated` | admins | `{id, status}` (the client refetches the list) |
+| `settings.updated` | everyone | `CafeteriaSettings` |
+| `session.revoked` | the affected student | `{}`; the client signs out (suspended, rejected or deleted) |
 
 Each event carries `id` (monotonic) and `version`. Clients drop events older than the version they hold.
 

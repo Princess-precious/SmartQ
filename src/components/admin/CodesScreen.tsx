@@ -108,7 +108,7 @@ function Codes() {
   return (
     <div className="grid gap-4">
       <div>
-        <h1 className="text-title font-semibold">Students and codes</h1>
+        <h1 className="text-title font-semibold">Priority codes</h1>
         <p className="mt-1 text-caption text-fg-muted">
           {page ? (
             <>

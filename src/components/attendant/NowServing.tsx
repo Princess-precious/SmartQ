@@ -79,9 +79,9 @@ export function NowServing({ view, now, pending, offline, onAction, onReplay, re
         : undefined;
 
   const primaryLabel = current
-    ? next
-      ? `Served, call next ${next.number}`
-      : 'Served'
+    ? next && !paused
+      ? `End service, call ${next.number}`
+      : 'End service'
     : next
       ? `Call next ${next.number}`
       : 'Call next';
@@ -121,6 +121,12 @@ export function NowServing({ view, now, pending, offline, onAction, onReplay, re
               <QueueMarker ticket={current} />
               <CalledMeta ticket={current} now={now} />
             </div>
+            {view.autoEndAt ? (
+              <p className="tabular mt-2 text-micro text-fg-subtle">
+                Ends automatically at {formatTime(view.autoEndAt)}
+                {now ? ` (in ${formatElapsed(Math.max(0, Date.parse(view.autoEndAt) - now.getTime()))})` : ''} if you don&apos;t end it
+              </p>
+            ) : null}
           </div>
         ) : (
           <div>
@@ -201,7 +207,7 @@ export function NowServing({ view, now, pending, offline, onAction, onReplay, re
           {primaryBlocked ?? (missedReason && current ? `Missed: ${missedReason}` : null) ?? ' '}
         </p>
         <div className="mt-4 hidden flex-wrap items-center justify-center gap-x-4 gap-y-1 text-micro text-fg-subtle md:flex">
-          <span><Kbd>N</Kbd> {current ? 'served, next' : 'call next'}</span>
+          <span><Kbd>N</Kbd> {current ? 'end service, next' : 'call next'}</span>
           <span><Kbd>A</Kbd> call again</span>
           <span><Kbd>M</Kbd> missed</span>
         </div>
@@ -213,7 +219,7 @@ export function NowServing({ view, now, pending, offline, onAction, onReplay, re
               disabled={offline || pending !== undefined}
               className="rounded-sm text-caption text-fg-muted underline underline-offset-4 hover:text-fg disabled:opacity-40"
             >
-              Mark served without calling next
+              End service without calling next
             </button>
           </div>
         ) : null}

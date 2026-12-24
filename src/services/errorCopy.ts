@@ -35,6 +35,21 @@ const COPY: Record<ServiceErrorCode, string> = {
   too_early: `You can mark a student missed after calling again, or ${RULES.missedAfterSeconds / 60} minutes after the first call.`,
   undo_expired: 'Too late to undo. The next student has already been called.',
   already_decided: 'Another administrator decided this application first. Nothing you entered was sent.',
+  account_pending:
+    'Your account is waiting for approval. The cafeteria office checks new accounts against student records, usually within a day. Try again later.',
+  account_rejected: "This account wasn't approved. Visit the cafeteria office or Student Affairs if you think this is a mistake.",
+  account_suspended: 'This account is suspended. Visit the cafeteria office to find out why.',
+  settings_changed: 'Another administrator saved settings first. Nothing you changed was saved. Review their values, then save again.',
+  checkin_code_expired: 'That QR code has changed since it was shown. Scan the code on the cafeteria screen again.',
+  checkin_code_invalid: "That isn't a SmartQ check-in code. Scan the QR code on the screen at the cafeteria entrance.",
+  checkin_pass_expired: `Your scan is more than ${RULES.scanPassMinutes} minutes old. Scan the QR code at the cafeteria again.`,
+  location_required: 'We need your location to check you’re at the cafeteria. Allow location and try again.',
+  location_too_far: 'You don’t seem to be at the cafeteria. Come to the cafeteria, then scan the QR code there.',
+  location_inaccurate: 'Your phone can’t pin down where you are. Move near the entrance or a window, turn on Wi-Fi, and try again.',
+  location_denied:
+    'Location is blocked for SmartQ. Allow it in your browser’s site settings (the icon next to the address), then try again.',
+  location_unavailable: 'Your phone couldn’t find your location. Check that location services are on, then try again.',
+  student_at_counter: 'This student is at a counter right now. Wait until they have been served, then try again.',
 };
 
 export function errorMessage(error: unknown): string {

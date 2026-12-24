@@ -3,6 +3,7 @@ import { transitionTicket } from '@/domain/ticket';
 import type { QueueKind } from '@/domain/types';
 import { createId } from '@/lib/id';
 import type { CounterRecord, MockDb, TicketRecord } from './db';
+import { autoEndServices } from './counters';
 import { padNumber } from './seed';
 import { waitingOrder } from './selectors';
 
@@ -120,6 +121,8 @@ export function simulateTick(db: MockDb, now: Date, random: () => number = Math.
       changed = callNextAt(db, counter, now, serviceMs) || changed;
     }
   }
+
+  changed = autoEndServices(db, now) || changed;
 
   // Speaker heartbeat every 30 s while it is reachable.
   if (db.speaker.state !== 'offline' && now.getTime() - new Date(db.speaker.lastSeenAt).getTime() >= 30_000) {

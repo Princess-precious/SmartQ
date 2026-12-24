@@ -3,6 +3,7 @@ import { RULES } from '@/domain/rules';
 import { ServiceError } from '@/services/errors';
 import type { MockDb } from './db';
 import {
+  autoEndServices,
   callAgain,
   callNext,
   claimCounter,
@@ -273,5 +274,40 @@ describe('staff views', () => {
     expect(page).toMatchObject({ offset: 50, total: 286 });
     expect(page.items).toHaveLength(50);
     expect(queuePage(db, 'priority', 999, 50).offset).toBe(13);
+  });
+});
+
+describe('ending services', () => {
+  it('records who ended each service and lists the latest first', () => {
+    const db = claimed();
+    callNext(db, 'ctr_3', OKON, false, now);
+    const first = current(db);
+    callNext(db, 'ctr_3', OKON, true, later(60));
+    const view = consoleView(db, 'ctr_3', later(61));
+    expect(view.recent[0]).toMatchObject({ number: first?.number, outcome: 'served', endedBy: { id: OKON, name: 'Emmanuel Okon' } });
+    expect(view.counter.current?.number).not.toBe(first?.number);
+  });
+
+  it('auto-ends after the set minutes, then calls the next student', () => {
+    const db = claimed();
+    db.settings.autoEndMinutes = 5;
+    callNext(db, 'ctr_3', OKON, false, now);
+    const first = current(db);
+    expect(consoleView(db, 'ctr_3', now).autoEndAt).toBe(later(300).toISOString());
+    expect(autoEndServices(db, later(299))).toBe(false);
+    expect(autoEndServices(db, later(300))).toBe(true);
+    const view = consoleView(db, 'ctr_3', later(300));
+    expect(view.recent[0]).toMatchObject({ number: first?.number, endedBy: 'auto' });
+    expect(view.counter.current).toBeDefined();
+    expect(view.counter.current?.number).not.toBe(first?.number);
+    expect(view.undo).toBeUndefined();
+  });
+
+  it('never auto-ends when the setting is off', () => {
+    const db = claimed();
+    db.settings.autoEndMinutes = null;
+    callNext(db, 'ctr_3', OKON, false, now);
+    expect(autoEndServices(db, later(24 * 3600))).toBe(false);
+    expect(consoleView(db, 'ctr_3', now).autoEndAt).toBeUndefined();
   });
 });

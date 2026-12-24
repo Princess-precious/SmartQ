@@ -11,7 +11,8 @@ import { approveApplication } from './admin';
 import { clearFiles } from './files';
 import { MESSAGES, PERSONAS, endOfSemester, newCodeFor, seedDb, syntheticWaiting } from './seed';
 import { aheadForNewcomer, latestTicketFor, positionOf, waitingIn } from './selectors';
-import { onSessionChange, sessionUserId, setSession } from './session';
+import { currentCheckInCode } from './checkin';
+import { ageSessionPastLimit, sessionExpiresAt, onSessionChange, sessionUserId, setSession } from './session';
 import { isPersona, issueTicket } from './simulate';
 import type { MockStore } from './store';
 
@@ -211,6 +212,11 @@ export function createDevControls(store: MockStore): DevControls {
       clockSpeed: db.dev.clockSpeed,
       waiting: { general: waitingIn(db, 'general').length, priority: waitingIn(db, 'priority').length },
       speaker: db.speaker.state,
+      location: db.dev.location ?? 'cafeteria',
+      sessionExpiresAt: (() => {
+        const at = sessionExpiresAt();
+        return at === null ? null : new Date(at).toISOString();
+      })(),
     };
   };
 
@@ -230,6 +236,7 @@ export function createDevControls(store: MockStore): DevControls {
       return () => stops.forEach((stop) => stop());
     },
     signInAs: (personaId) => setSession(personaId, 'tab'),
+    ageSession: ageSessionPastLimit,
     setTicketState: (state) => withPersona((db, id, now) => applyTicketState(db, id, state, now)),
     setApplicationState: (state) =>
       withPersona((db, id, now) => applyApplicationState(db, id, state, now)),
@@ -241,6 +248,11 @@ export function createDevControls(store: MockStore): DevControls {
       store.update((db) => {
         db.dev.network = mode;
       }),
+    setLocation: (mode) =>
+      store.update((db) => {
+        db.dev.location = mode;
+      }),
+    currentCheckInCode: () => currentCheckInCode(store.get().settings.qrRotateSeconds),
     setDataSize: (size) =>
       store.update((db) => {
         const now = new Date();

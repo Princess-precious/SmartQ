@@ -21,7 +21,7 @@ import type { MockDb } from './db';
 export const ADMIN_TABS: readonly AdminListStatus[] = ['to_review', 'more_info', 'approved', 'rejected', 'revoked', 'all'];
 export const CODE_TABS: readonly CodeListStatus[] = ['active', 'expiring', 'expired', 'revoked', 'all'];
 
-interface Query<S> {
+export interface Query<S> {
   status: S;
   q: string;
   offset: number;
@@ -44,7 +44,7 @@ function lastEventAt(app: Application): string {
   return app.events.at(-1)?.at ?? submittedAt(app);
 }
 
-function matches(q: string, ...fields: (string | undefined)[]): boolean {
+export function matches(q: string, ...fields: (string | undefined)[]): boolean {
   const needle = q.trim().toLowerCase();
   if (!needle) return true;
   return fields.some((f) => f?.toLowerCase().includes(needle));
@@ -56,7 +56,7 @@ function inTab(app: Application, tab: AdminListStatus): boolean {
   return app.status === tab;
 }
 
-function page<S extends string, T>(status: S, q: string, all: T[], offset: number, limit: number, counts: Record<S, number>) {
+export function page<S extends string, T>(status: S, q: string, all: T[], offset: number, limit: number, counts: Record<S, number>) {
   const last = all.length === 0 ? 0 : Math.floor((all.length - 1) / limit) * limit;
   const start = Math.max(0, Math.min(offset, last));
   return { status, q, items: all.slice(start, start + limit), offset: start, total: all.length, counts };

@@ -209,7 +209,22 @@ export interface ConsoleView {
   openCounters: number;
   speaker: SpeakerStatus;
   undo?: UndoableCall;
+  /** The last services ended at this counter, newest first. */
+  recent: ServiceRecord[];
+  /** When the current service ends on its own (Settings → automatic end), if it does. */
+  autoEndAt?: string;
   updatedAt: string;
+}
+
+export interface ServiceRecord {
+  ticketId: string;
+  number: string;
+  studentName: string;
+  outcome: 'served' | 'missed';
+  calledAt?: string;
+  endedAt: string;
+  /** `auto`: ended by the time limit. Otherwise the staff member, or null when unknown (simulated). */
+  endedBy: 'auto' | { id: string; name: string } | null;
 }
 
 export type QueueListKind = QueueKind | 'order';
@@ -277,3 +292,47 @@ export interface CodeRow {
 }
 
 export type CodePage = Paged<CodeListStatus, CodeRow>;
+
+/* ---------- student accounts ---------- */
+
+/** New sign-ups wait for an administrator when `requireApproval` is on. Only `approved` can sign in. */
+export type AccountStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+export type AccountListStatus = AccountStatus | 'all';
+
+export interface AccountRow {
+  id: string;
+  name: string;
+  matricNumber: string;
+  email: string;
+  status: AccountStatus;
+  createdAt: string;
+  /** When the status last changed, and why (rejected, suspended). */
+  decidedAt?: string;
+  note?: string;
+  /** Has a ticket in the queue right now. */
+  inQueue: boolean;
+}
+
+export type AccountPage = Paged<AccountListStatus, AccountRow>;
+
+/* ---------- cafeteria settings ---------- */
+
+export interface CafeteriaSettings {
+  /** Sign-ups need an administrator's approval before the student can sign in. */
+  requireApproval: boolean;
+  /** How long "Remember me" keeps a student signed in without opening the app. */
+  rememberDays: number;
+  /** Check-in: the student must be within `radiusMeters` of this point. */
+  location: { lat: number; lng: number };
+  radiusMeters: number;
+  requireLocation: boolean;
+  /** How often the check-in QR code changes. */
+  qrRotateSeconds: number;
+  /** End a service automatically after this many minutes; `null` means only the attendant ends it. */
+  autoEndMinutes: number | null;
+  version: number;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export type SettingsPatch = Omit<CafeteriaSettings, 'version' | 'updatedAt' | 'updatedBy'>;

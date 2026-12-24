@@ -5,6 +5,11 @@
  */
 import type { CodeCheck } from '@/domain/priorityCode';
 import type {
+  AccountListStatus,
+  AccountPage,
+  AccountRow,
+  CafeteriaSettings,
+  SettingsPatch,
   AdminApplication,
   AdminListStatus,
   Announcement,
@@ -35,16 +40,29 @@ export type Unsubscribe = () => void;
 
 export interface AuthService {
   me(): Promise<Me | null>;
-  signIn(input: { identifier: string; password: string }): Promise<Me>;
+  /**
+   * `remember`: stay signed in until the app hasn't been opened for `rememberDays` (Settings);
+   * otherwise for `RULES.sessionIdleHours`. Each visit restarts the count.
+   */
+  signIn(input: { identifier: string; password: string; remember: boolean }): Promise<Me>;
   register(input: {
     name: string;
     matricNumber: string;
     email: string;
     password: string;
-  }): Promise<Me>;
+  }): Promise<RegisterResult>;
   signOut(): Promise<void>;
   watchMe(listener: (me: Me | null) => void): Unsubscribe;
+  /** Why this device was signed out without asking, for the sign-in page. Cleared by the next sign-in. */
+  signOutNotice(): 'expired' | 'revoked' | null;
 }
+
+/**
+ * `pending`: the account was created but can't sign in until an administrator approves it.
+ * Sign-in for pending, rejected and suspended accounts fails with `account_pending`,
+ * `account_rejected` or `account_suspended`.
+ */
+export type RegisterResult = { status: 'approved'; me: Me } | { status: 'pending' };
 
 export interface QueueStatusService {
   getPublic(): Promise<PublicService>;
@@ -181,6 +199,84 @@ export interface AdminCodeService {
   revoke(code: string, input: { reason: string }): Promise<void>;
 }
 
+export interface AccountInput {
+  name: string;
+  matricNumber: string;
+  email: string;
+}
+
+/**
+ * Student accounts. Rejecting or suspending signs the student out everywhere and cancels any
+ * waiting ticket. Errors: `not_found`, `matric_taken`, `email_taken`, `weak_password`,
+ * `invalid_state` (e.g. approving an approved account), `student_at_counter` (being served now).
+ */
+export interface AdminAccountService {
+  watchList(
+    query: { status: AccountListStatus; q: string; offset: number; limit: number },
+    listener: (page: AccountPage) => void,
+  ): Unsubscribe;
+  /** Created by an administrator, so already approved. */
+  create(input: AccountInput & { password: string }): Promise<AccountRow>;
+  update(id: string, input: AccountInput): Promise<AccountRow>;
+  approve(id: string): Promise<void>;
+  /** `note` (at least `RULES.minAdminMessage` characters) is kept on the account for administrators. */
+  reject(id: string, input: { note: string }): Promise<void>;
+  suspend(id: string, input: { note: string }): Promise<void>;
+  /** Approve a rejected or suspended account again. */
+  reinstate(id: string): Promise<void>;
+  /** Permanent: the account, tickets, applications, codes and evidence files are deleted. */
+  remove(id: string): Promise<void>;
+}
+
+export interface SettingsService {
+  /** Anyone can read the settings (the check-in page needs the location). */
+  watch(listener: (settings: CafeteriaSettings) => void): Unsubscribe;
+  /** Admin only. Sends the `version` the screen showed; errors: `settings_changed`, `invalid_state` (bad values). */
+  update(input: SettingsPatch & { version: number }): Promise<CafeteriaSettings>;
+}
+
+/* ---------- check-in ---------- */
+
+export interface GeoReading {
+  lat: number;
+  lng: number;
+  /** Metres. */
+  accuracy: number;
+}
+
+/** What the cafeteria screen shows. `path` is what the QR code opens. */
+export interface CheckInDisplay {
+  code: string;
+  path: string;
+  /** When the code next changes. */
+  changesAt: string;
+  rotateSeconds: number;
+}
+
+export interface CheckInService {
+  /** Attendant or admin: the current code, updated when it changes. Errors (via `onError`): `forbidden`. */
+  watchDisplay(listener: (display: CheckInDisplay) => void, onError?: (error: unknown) => void): Unsubscribe;
+  /**
+   * No sign-in needed. Checks a scanned or typed code and returns a pass that stays good for
+   * `RULES.scanPassMinutes`, so signing in first doesn't make the scan stale.
+   * Errors: `checkin_code_expired`, `checkin_code_invalid`.
+   */
+  scan(code: string): Promise<{ pass: string; expiresAt: string }>;
+  /**
+   * Student: issue a ticket. Priority queue when the student holds a working priority code, otherwise
+   * general. If they already have an active ticket, that one is returned.
+   * `position` is required when Settings has `requireLocation`.
+   * Errors: `checkin_pass_expired`, `location_required`, `location_too_far`, `location_inaccurate`,
+   * `queue_closed`, `unauthorized`.
+   */
+  join(input: { pass: string; position: GeoReading | null }): Promise<CurrentTicket>;
+}
+
+/** The device's location. Errors: `location_denied`, `location_unavailable`. */
+export interface LocationService {
+  current(): Promise<GeoReading>;
+}
+
 /* ---------- development-only controls (mock implementation only) ---------- */
 
 export type DevTicketState =
@@ -204,6 +300,8 @@ export type DevApplicationState =
   | 'revoked';
 
 export type DevNetworkMode = 'normal' | 'slow' | 'flaky' | 'offline';
+/** Where the mock says this device is. `real` asks the browser. */
+export type DevLocationMode = 'cafeteria' | 'far' | 'vague' | 'denied' | 'real';
 export type DevDataSize = 'empty' | 'normal' | 'busy';
 
 export interface DevPersona {
@@ -221,6 +319,9 @@ export interface DevSnapshot {
   clockSpeed: number;
   waiting: { general: number; priority: number };
   speaker: SpeakerState;
+  location: DevLocationMode;
+  /** This browser's sign-in ends then if the app isn't opened (ignores a per-tab persona). */
+  sessionExpiresAt: string | null;
 }
 
 export interface DevControls {
@@ -228,10 +329,15 @@ export interface DevControls {
   snapshot(): DevSnapshot;
   watch(listener: (snapshot: DevSnapshot) => void): Unsubscribe;
   signInAs(personaId: string | null): void;
+  /** Make this browser's sign-in look unused past its limit, to test expiry. */
+  ageSession(): void;
   setTicketState(state: DevTicketState): void;
   setApplicationState(state: DevApplicationState): void;
   setServiceState(state: ServiceState): void;
   setNetwork(mode: DevNetworkMode): void;
+  setLocation(mode: DevLocationMode): void;
+  /** The code the cafeteria screen shows now (to open the check-in page as if scanned). */
+  currentCheckInCode(): string;
   setDataSize(size: DevDataSize): void;
   setClockSpeed(speed: number): void;
   setSpeaker(state: SpeakerState): void;
@@ -254,6 +360,10 @@ export interface Services {
   devices: DeviceService;
   adminApplications: AdminApplicationService;
   adminCodes: AdminCodeService;
+  adminAccounts: AdminAccountService;
+  settings: SettingsService;
+  checkIn: CheckInService;
+  location: LocationService;
   /** Present only in development builds. */
   dev?: DevControls;
 }

@@ -46,15 +46,16 @@ export function Landing() {
   } else if (signedIn) {
     actions = (
       <>
-        <ButtonLink href="/join" size="lg" fullWidth>Join the queue</ButtonLink>
+        <ButtonLink href="/scan" size="lg" fullWidth>Scan to join the queue</ButtonLink>
         <ButtonLink href="/priority" size="lg" variant="ghost" fullWidth>Priority access</ButtonLink>
       </>
     );
   } else {
     actions = (
       <>
-        <ButtonLink href="/sign-in?next=%2Fjoin" size="lg" fullWidth>Sign in to join</ButtonLink>
-        <ButtonLink href="/register?next=%2Fjoin" size="lg" variant="ghost" fullWidth>Create an account</ButtonLink>
+        <ButtonLink href="/scan" size="lg" fullWidth>Scan to join the queue</ButtonLink>
+        <ButtonLink href="/sign-in" size="lg" variant="ghost" fullWidth>Sign in</ButtonLink>
+        <ButtonLink href="/register" size="lg" variant="ghost" fullWidth>Create an account</ButtonLink>
       </>
     );
   }

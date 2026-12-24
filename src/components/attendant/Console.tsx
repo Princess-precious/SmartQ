@@ -13,7 +13,7 @@ import { useNow } from '@/lib/useNow';
 import { errorMessage } from '@/services/errorCopy';
 import { isServiceError } from '@/services/errors';
 import { useConnection, useLive, useServices } from '@/services/react';
-import { QueuesPanel, ServicePanel, SpeakerPanel, UpNextPanel } from './ConsolePanels';
+import { QueuesPanel, RecentPanel, ServicePanel, SpeakerPanel, UpNextPanel } from './ConsolePanels';
 import { NowServing, type ConsoleAction } from './NowServing';
 
 /** Leave room for the request to reach the server inside its undo window. */
@@ -83,9 +83,9 @@ export function Console({ counter, onChangeCounter, onRelease, releasing }: Cons
         const called = after.counter.current;
         const message = called
           ? before
-            ? `${before.number} served. ${called.number} called to counter ${counter.label}.`
+            ? `${before.number} ended. Now serving ${called.number} at counter ${counter.label}.`
             : `${called.number} called to counter ${counter.label}.`
-          : `${before?.number} served. No one else is waiting.`;
+          : `${before?.number} ended. No one else is waiting.`;
         announce(message);
         if (called && after.undo) {
           toast({
@@ -106,7 +106,7 @@ export function Console({ counter, onChangeCounter, onRelease, releasing }: Cons
         announce(`${before?.number} marked missed. They can rejoin at the back of their queue.`);
       } else {
         await services.counters.served(counter.id, { expectCurrent: before?.id });
-        announce(`${before?.number} served.`);
+        announce(`${before?.number} ended.`);
       }
     } catch (error) {
       const message =
@@ -121,7 +121,22 @@ export function Console({ counter, onChangeCounter, onRelease, releasing }: Cons
     }
   }
 
-  // N: served and call next · A: call again · M: missed. Ignored in fields and dialogs.
+  // The time limit ended a service on its own (Settings → automatic end): say so once.
+  const lastEnded = live.status === 'ready' ? live.data.recent[0] : undefined;
+  const seenEnded = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!lastEnded) return;
+    const first = seenEnded.current === undefined;
+    if (seenEnded.current === lastEnded.ticketId) return;
+    seenEnded.current = lastEnded.ticketId;
+    if (first || lastEnded.endedBy !== 'auto') return;
+    const nowServing = live.status === 'ready' ? live.data.counter.current : undefined;
+    const message = `${lastEnded.number} ended automatically at the time limit.${nowServing ? ` Now serving ${nowServing.number}.` : ''}`;
+    toast({ message });
+    announce(message);
+  }, [lastEnded, live, toast, announce]);
+
+  // N: end service and call next · A: call again · M: missed. Ignored in fields and dialogs.
   const runRef = useRef(run);
   useEffect(() => {
     runRef.current = run;
@@ -201,6 +216,7 @@ export function Console({ counter, onChangeCounter, onRelease, releasing }: Cons
           </div>
           <div className="grid gap-3 md:grid-cols-2 lg:col-span-5 lg:grid-cols-1">
             <UpNextPanel view={live.data} now={now} />
+            <RecentPanel view={live.data} />
             <QueuesPanel view={live.data} />
             <ServicePanel view={live.data} pending={servicePending} offline={offline} onChange={setService} />
             <SpeakerPanel view={live.data} now={now} />

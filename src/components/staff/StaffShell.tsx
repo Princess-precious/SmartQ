@@ -21,6 +21,7 @@ export const ATTENDANT_TABS: StaffTab[] = [
   { href: '/attendant', label: 'Console' },
   { href: '/attendant/queues', label: 'Queues' },
   { href: '/attendant/speaker', label: 'Speaker' },
+  { href: '/attendant/check-in-qr', label: 'Check-in QR' },
 ];
 
 function Tabs({ tabs, className }: { tabs: StaffTab[]; className?: string }) {

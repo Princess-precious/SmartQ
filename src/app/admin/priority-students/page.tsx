@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { CodesScreen } from '@/components/admin/CodesScreen';
 
-export const metadata = { title: 'Students and codes' };
+export const metadata = { title: 'Priority codes' };
 
 export default function Page() {
   return (

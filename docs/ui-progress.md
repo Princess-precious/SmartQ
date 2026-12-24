@@ -541,3 +541,115 @@ Plan: `docs/plan-attendant.md`, approved with the recommended answers.
 - The DEV button no longer covers the sidebar footer.
 - The phone menu works by keyboard.
 - The review page renders next to the sidebar.
+
+## Stage 1 of the check-in work: student accounts and admin settings (done)
+- **Sign-up needs approval:** new accounts are `pending` and can't sign in. After signing up the student sees "Waiting for approval" with their matric number and a link to sign in.
+  - Sign-in explains pending, rejected and suspended accounts in plain words, after checking the password.
+  - Turning off "New sign-ups need approval" in Settings lets sign-ups straight in, as before.
+- **Student accounts page (`/admin/students`):**
+  - Tabs: Waiting for approval (default, oldest first), Approved, Rejected, Suspended, All, with live counts and search by name, matric or email.
+  - Approve and Reject from the row. Manage opens a drawer to edit details, suspend, approve again or delete.
+  - Add student creates an approved account with a starting password.
+  - Reject and suspend need a reason (≥ 20 characters), kept for admins.
+  - Suspending signs the student out in every open tab and cancels a waiting ticket. It's refused while the student is at a counter.
+  - Delete is permanent: the account, tickets, applications, evidence and codes. The admin must type the matric number to confirm.
+  - A suspended, rejected or deleted student's sign-in is dropped, so approving them again doesn't sign that device back in.
+- **Settings page (`/admin/settings`):** sign-up approval, Remember me length (default 30 days), the check-in location (with "Use this device's location"), the allowed distance, the location check on or off, how often the QR code changes, and the automatic end of service.
+  - Saving sends the version the form loaded. If another admin saved first, the form says so and offers "Load their values". An untouched form just updates.
+  - The QR, location, remember-me and auto-end settings are stored now and take effect in the next stages.
+- **Sidebar:** groups are now Students (Overview, Student accounts with a pending badge), Priority access (Applications, Priority codes, renamed from "Students and codes"), Cafeteria (read-only) and Setup (Settings).
+- **The overview:** shows a banner with a link when sign-ups are waiting.
+- **Mock data:** schema 4, so stored data resets once. Seeded: 4 pending sign-ups, 1 rejected and 1 suspended account. The demo accounts stay approved.
+
+**Verified:**
+- `npm run check`: 110 tests, including new account and settings tests.
+- **Approve and reject:** a row approve moved Tari to Approved, with focus in search. Reject by keyboard: an empty reason showed an error and kept focus; with a reason, Musa moved to Rejected.
+- **Sign-in:** Kemi (pending) was told she's waiting; after approval she signed in. Suspending her signed her other tab out live.
+- **Delete:** Musa's account was deleted after typing his matric number.
+- **Add student:** a duplicate matric number showed an error on that field (admin wording).
+- **Settings:** 0 days was refused at the field. A second admin's save showed the conflict banner, then "Load their values" loaded theirs.
+- **Layout:** sign-up at 375 px. Accounts at 1024 and 1440 px, and Settings at 375 and 1440 px, with no sideways scroll.
+
+**Not verified:** a screen reader; paging past 50 accounts; the "Use this device's location" button with a real location fix (the browser pane didn't grant one).
+
+## Stage 2 of the check-in work: Remember me (done)
+- **Sign-in:** a "Remember me" checkbox, ticked by default, with the hint "Stay signed in on this device until you haven't opened SmartQ for 30 days. Untick on a shared phone." The number of days comes from Settings.
+- **Expiry slides:** each time the app is opened (or used) the 30 days start again. After 30 days without opening it, the student must sign in again.
+- **Without Remember me:** the sign-in ends after 12 hours without opening the app (`RULES.sessionIdleHours`). A browser can't be told "end when the browser closes" across tabs without a real cookie, so this stands in for that.
+- **Others:**
+  - Sign-up signs the student in remembered, when approval is off.
+  - Staff devices stay signed in as remembered.
+  - A DEV-panel tab persona never expires.
+- **After an expiry or a suspension:** the sign-in page explains why the student was signed out. The note clears at the next sign-in.
+- **DEV panel:** shows when this browser's sign-in ends, and "Pretend it wasn't opened since" to test expiry without waiting.
+- **Real backend:** the contract now specifies an HttpOnly cookie with a sliding expiry and 401 reasons `expired` and `revoked`.
+
+**Verified:**
+- `npm run check`: 114 tests, including 4 new session tests (30 days, sliding, 12 hours, no revival after expiry).
+- **Remembered:** Ada signed in with it ticked; the stored end was 30 days on (Jan 23, 2027).
+- **Not remembered:** unticked by keyboard (Space); the end was 12 hours on.
+- **Expiry:** "Pretend it wasn't opened since" signed the tab out live, and the sign-in page showed the expiry message.
+- **Server render:** a first version read the device while rendering and caused a hydration error; it now reads after load.
+
+**Not verified:** a real 30-day wait (simulated by ageing the stored time); a screen reader.
+
+## Stage 3 of the check-in work: QR check-in, location and scanner (done)
+- **Cafeteria screen (`/attendant/check-in-qr`):** for any attendant or admin, linked in both navigations.
+  - A large QR code, with the same 6-character code as text for typing.
+  - A countdown bar: "New code in 42 s · photos of old codes stop working".
+  - The code changes every `qrRotateSeconds` (Settings), and the previous code is still accepted.
+- **Check-in page (`/check-in?code=…`):** what the QR opens, from the phone camera or the in-app scanner.
+  - It turns the code into a 10-minute pass kept in the tab, and removes the code from the address.
+  - Signed out: "Sign in to get your number", and after sign-in or sign-up it carries on without a second scan.
+  - Signed in: it checks the location (when Settings requires it), then issues a ticket and opens it, with no button to press.
+  - A student with a working priority code goes into the priority queue.
+  - Failures explain themselves and offer the right next step: too far, weak GPS, location blocked (with steps), old or wrong code (Scan again), or queue closed.
+- **In-app scanner (`/scan`):** Start camera (rear camera) reads the code. It uses the browser's own QR reader where there is one (Chrome on Android), and jsQR, loaded only on this page, elsewhere (iPhone).
+  - Other QR codes get "That isn't the SmartQ check-in code".
+  - Blocked camera, no camera, camera busy and http-only cases each get their own message.
+  - "Or type the code under the QR" is the fallback.
+- **Join queue removed:**
+  - Home, the empty ticket page and priority access now say "Scan to join". `/join` redirects to `/scan`.
+  - The join-queue screen is deleted.
+  - The queue choice is gone; the priority queue is chosen from the student's code.
+- **DEV panel:** the device location (at the cafeteria, 2 km away, weak GPS, permission denied, real device), and "Open check-in as if the QR was scanned".
+- **New dependencies (no dependencies of their own):** `jsqr` 1.4.0 (approved) and `qrcode-generator` 2.0.4 (draws the QR on the screen).
+
+**Verified:**
+- `npm run check`: 122 tests. New tests cover codes (current, previous, expired, invalid), distance and the location rule, reading scanned text, and a full QR round trip (generated, then decoded with jsQR).
+- **QR display:** the code changed on schedule. The browser's QR reader decoded the screen's QR to `/check-in?code=YN43E7`.
+- **Signed-out scan:** "Open check-in as if scanned", then sign in as Ada: she was taken straight to ticket 095 (General).
+- **Too far:** "2 km away" showed the too-far message. After switching to "At the cafeteria", Try again issued 097 using the same scan.
+- **Typed codes:** a short code was refused at the field; a made-up code showed "That isn't a SmartQ check-in code" with Scan again.
+- **Camera blocked:** the browser pane blocks the camera, and the page showed the blocked-camera steps.
+- **Layout:** the scanner at 375 px with no sideways scroll.
+
+**Not verified:**
+- A real camera scan on a phone (the browser pane has no camera), and a real GPS fix.
+- The priority-queue path in the browser (covered by code review only).
+- A screen reader.
+- On a phone over plain `http://` on the local network, browsers block the camera, so the in-app scanner needs https. The phone's own camera app works on http.
+
+## Stage 4 of the check-in work: End service and the automatic end (done)
+- **End service:** the console's main button now reads "End service, call 105" (or "End service" when no one is next), with N as the shortcut. The link under it reads "End service without calling next". These replace "Served, call next" and "Mark served"; the behaviour is the same.
+  - The toast and screen-reader message say "104 ended. Now serving 105 at counter 3.", with Undo as before.
+- **Who ended it:** each served or missed ticket records who ended it. A new "Recent services" panel lists the last 5 at the counter: number, name, ended time, time at the counter, and "By you", "By Amina" or "Automatically".
+- **Automatic end:** with Settings → "End services automatically" on, the current student shows "Ends automatically at 7:06 pm (in 9:10) if you don't end it".
+  - At the limit the service is ended (recorded as Automatically) and the next student is called and announced.
+  - The attendant gets a toast and an announcement: "105 ended automatically at the time limit. Now serving 108."
+  - It can't be undone, because no one pressed anything.
+  - Simulated counters keep their own timing; the rule applies to counters an attendant has claimed.
+
+**Verified:**
+- `npm run check`: 125 tests. New tests: who ended a service, the auto-end time and the next call, and no auto-end when off.
+- **By hand, as Emmanuel at counter 3:** N called 104. N again showed "104 ended", 105 called, and Recent showed "104 · By you".
+- **Auto-end:** with the limit set to 1 minute in Settings by Grace, 105 ended on its own after 1:00, Recent showed "Automatically", and the next student was at the counter.
+- **Settings changes apply live:** setting the limit back to 10 minutes moved the countdown on the current student.
+- **Layout:** the console at 1440 px.
+
+**Not verified:**
+- The auto-end toast itself: it had faded before I read the page, though the record and the next call were there.
+- A screen reader.
+- The console at 375 px after the new panel. The panel uses the existing panel layout, which was checked in earlier stages.
+
+**Mock data left by testing:** auto-end is on at 10 minutes (it was on at 10 from the stage 1 conflict test; the default for fresh data is off). Counter 3 was handed back.

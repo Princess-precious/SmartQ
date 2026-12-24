@@ -38,4 +38,8 @@ export const RULES = {
   codeExpiringDays: 14,
   /** Shortest student-facing admin message (request info, reject reason, next step, revoke reason). */
   minAdminMessage: 20,
+  /** Without "Remember me", a sign-in ends after this long without opening the app. */
+  sessionIdleHours: 12,
+  /** A scanned check-in code stays good this long, so signing in first doesn't make it stale. */
+  scanPassMinutes: 10,
 } as const;

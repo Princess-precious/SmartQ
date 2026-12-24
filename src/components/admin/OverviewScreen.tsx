@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { speakerState } from '@/components/attendant/SpeakerScreen';
+import { Banner } from '@/components/ui/Banner';
 import { ButtonLink } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Feedback';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { StatusLabel } from '@/components/ui/StatusLabel';
-import type { ApplicationPage, CodePage, Counter, PublicService, QueuePage, SpeakerStatus } from '@/domain/types';
+import type { AccountPage, ApplicationPage, CodePage, Counter, PublicService, QueuePage, SpeakerStatus } from '@/domain/types';
 import { CATEGORY_LABEL, daysUntil, waitingFor } from '@/lib/admin';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
@@ -276,6 +277,8 @@ function Overview() {
   const priority = ready(useLive<QueuePage>((s, l) => s.staffQueue.watchPage({ kind: 'priority', offset: 0, limit: 1 }, l)));
   const counters = ready(useLive<Counter[]>((s, l) => s.counters.watchList(l)));
   const speaker = ready(useLive<SpeakerStatus>((s, l) => s.devices.watchSpeaker(l)));
+  const accounts = ready(useLive<AccountPage>((s, l) => s.adminAccounts.watchList({ status: 'pending', q: '', offset: 0, limit: 1 }, l)));
+  const signUps = accounts?.counts.pending ?? 0;
   const first = me.status === 'ready' ? me.data?.name.split(' ')[0] : undefined;
   const waiting = general && priority ? general.total + priority.total : undefined;
 
@@ -288,6 +291,20 @@ function Overview() {
         </div>
         <p className="text-micro text-fg-subtle">Updates live</p>
       </div>
+
+      {signUps > 0 ? (
+        <Banner
+          tone="info"
+          title={`${signUps} ${signUps === 1 ? 'sign-up is' : 'sign-ups are'} waiting for approval`}
+          action={
+            <ButtonLink href="/admin/students" size="sm" variant="secondary">
+              Review sign-ups
+            </ButtonLink>
+          }
+        >
+          They can’t sign in or join the queue until you approve them.
+        </Banner>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
         <Stat

@@ -90,7 +90,7 @@ export class MockStore {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as MockDb;
-        if (parsed.schema === 3) return parsed;
+        if (parsed.schema === 4) return parsed;
       }
     } catch {
       // Corrupt storage: fall through to a fresh seed.

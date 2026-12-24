@@ -1,6 +1,6 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -9,6 +9,7 @@ import type {
   DevApplicationState,
   DevControls,
   DevDataSize,
+  DevLocationMode,
   DevNetworkMode,
   DevSnapshot,
   DevTicketState,
@@ -88,6 +89,14 @@ const NETWORK: { value: DevNetworkMode; label: string }[] = [
   { value: 'offline', label: 'Offline' },
 ];
 
+const LOCATIONS: { value: DevLocationMode; label: string }[] = [
+  { value: 'cafeteria', label: 'At the cafeteria' },
+  { value: 'far', label: '2 km away' },
+  { value: 'vague', label: 'Weak GPS' },
+  { value: 'denied', label: 'Permission denied' },
+  { value: 'real', label: 'Real device' },
+];
+
 const SIZES: { value: DevDataSize; label: string }[] = [
   { value: 'empty', label: 'Empty' },
   { value: 'normal', label: '~13 waiting' },
@@ -106,6 +115,7 @@ const SPEEDS = [
 ] as const;
 
 function Panel({ dev, pathname }: { dev: DevControls; pathname: string }) {
+  const router = useRouter();
   const [snapshot, setSnapshot] = useState<DevSnapshot>();
   useEffect(() => dev.watch(setSnapshot), [dev]);
   if (!snapshot) return null;
@@ -141,6 +151,17 @@ function Panel({ dev, pathname }: { dev: DevControls; pathname: string }) {
         value={snapshot.personaId ?? ''}
         onPick={(id) => dev.signInAs(id)}
       />
+      <div className="grid gap-2">
+        <p className="text-micro font-medium text-fg-subtle">
+          Browser sign-in{' '}
+          {snapshot.sessionExpiresAt
+            ? `ends ${new Date(snapshot.sessionExpiresAt).toLocaleString()} if not opened`
+            : 'none (a tab persona above never expires)'}
+        </p>
+        <Button variant="secondary" size="sm" onClick={dev.ageSession} disabled={!snapshot.sessionExpiresAt}>
+          Pretend it wasn’t opened since
+        </Button>
+      </div>
       <Options label="Ticket (simulates the attendant)" options={TICKET_STATES} onPick={dev.setTicketState} disabled={notStudent} />
       <Options
         label="Priority application (simulates the administrator)"
@@ -151,6 +172,10 @@ function Panel({ dev, pathname }: { dev: DevControls; pathname: string }) {
       <Options label="Queue" options={SERVICE_STATES} value={snapshot.serviceState} onPick={dev.setServiceState} />
       <Options label="Speaker" options={SPEAKER} value={snapshot.speaker} onPick={dev.setSpeaker} />
       <Options label="Network" options={NETWORK} value={snapshot.network} onPick={dev.setNetwork} />
+      <Options label="This device’s location (check-in)" options={LOCATIONS} value={snapshot.location} onPick={dev.setLocation} />
+      <Button variant="secondary" size="sm" onClick={() => router.push(`/check-in?code=${dev.currentCheckInCode()}`)}>
+        Open check-in as if the QR was scanned
+      </Button>
       <Options
         label={`Waiting now: ${snapshot.waiting.general} general · ${snapshot.waiting.priority} priority`}
         options={SIZES}

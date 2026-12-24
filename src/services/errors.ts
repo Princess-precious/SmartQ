@@ -33,7 +33,20 @@ export type ServiceErrorCode =
   | 'counter_busy'
   | 'too_early'
   | 'undo_expired'
-  | 'already_decided';
+  | 'already_decided'
+  | 'account_pending'
+  | 'account_rejected'
+  | 'account_suspended'
+  | 'settings_changed'
+  | 'student_at_counter'
+  | 'checkin_code_expired'
+  | 'checkin_code_invalid'
+  | 'checkin_pass_expired'
+  | 'location_required'
+  | 'location_too_far'
+  | 'location_inaccurate'
+  | 'location_denied'
+  | 'location_unavailable';
 
 export class ServiceError extends Error {
   constructor(

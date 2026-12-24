@@ -4,6 +4,8 @@ import { canRejoin, isActive, transitionTicket } from '@/domain/ticket';
 import { RULES } from '@/domain/rules';
 import type {
   Application,
+  CurrentTicket,
+  QueueKind,
   EvidenceFile,
   EvidenceMime,
   Me,
@@ -12,6 +14,12 @@ import type {
 import { createId } from '@/lib/id';
 import { initials } from '@/lib/format';
 import type {
+  CheckInDisplay,
+  CheckInService,
+  GeoReading,
+  LocationService,
+  AdminAccountService,
+  SettingsService,
   AdminApplicationService,
   AdminCodeService,
   ApplicationService,
@@ -27,7 +35,11 @@ import type {
   TicketService,
 } from '@/services/contracts';
 import { isServiceError, ServiceError, type ServiceErrorCode } from '@/services/errors';
-import type { MockDb, TicketRecord } from './db';
+import type { MockDb, StudentRecord, TicketRecord } from './db';
+import { accountPage, accountRow, cleanInput, decideAccount, removeAccount } from './accounts';
+import { validateSettings } from '@/domain/settings';
+import { checkCheckInCode, checkInCode, checkInWindow, checkLocation, signature } from '@/domain/checkin';
+import { CHECKIN_SECRET } from './checkin';
 import {
   announce,
   callAgain,
@@ -56,7 +68,7 @@ import {
 import { deleteFile, loadFile, sampleFor, saveFile } from './files';
 import { Connection, roundTrip, sleep, uploadRate } from './network';
 import { aheadForNewcomer, currentTicketFor, latestTicketFor, publicService } from './selectors';
-import { clearSession, onSessionChange, sessionUserId, setSession } from './session';
+import { clearSession, onSessionChange, sessionUserId, setSession, signOutNotice, touchSession } from './session';
 import { issueTicket } from './simulate';
 import { startSimulator } from './simulator';
 import { MockStore } from './store';
@@ -76,7 +88,8 @@ function meFrom(db: MockDb, id: string | null): Me | null {
   if (staff) {
     return { id: staff.id, role: staff.role, name: staff.name, initials: initials(staff.name), email: staff.email };
   }
-  const student = id ? db.students.find((s) => s.id === id) : undefined;
+  // Only approved accounts are signed in; rejecting, suspending or deleting signs the student out.
+  const student = id ? db.students.find((s) => s.id === id && s.status === 'approved') : undefined;
   if (!student) return null;
   return {
     id: student.id,
@@ -109,7 +122,7 @@ export function createMockServices(options: { dev: boolean }): Services {
 
   const requireStudent = (): string => {
     const id = sessionUserId();
-    if (!id || !store.get().students.some((s) => s.id === id)) throw new ServiceError('unauthorized');
+    if (!id || !store.get().students.some((s) => s.id === id && s.status === 'approved')) throw new ServiceError('unauthorized');
     return id;
   };
 
@@ -126,19 +139,60 @@ export function createMockServices(options: { dev: boolean }): Services {
     return record as PriorityCode;
   };
 
+  /**
+   * A suspended, rejected or deleted student's sign-in ends for good (as a server would revoke the token),
+   * so approving the account again doesn't sign that device back in.
+   */
+  const dropRevokedSession = () => {
+    const id = sessionUserId();
+    if (!id) return;
+    const db = store.get();
+    if (db.staff.some((x) => x.id === id)) {
+      touchSession(db.settings.rememberDays);
+      return;
+    }
+    if (!db.students.some((x) => x.id === id && x.status === 'approved')) clearSession('revoked');
+    else touchSession(db.settings.rememberDays);
+  };
+
+  /** Issue a ticket for a student with no active one. Errors: `queue_closed`, `already_in_queue`. */
+  const issueFor = (studentId: string, kind: QueueKind, code: PriorityCode | undefined, now: Date): CurrentTicket => {
+    const db = store.get();
+    if (db.service.state === 'closed') throw new ServiceError('queue_closed');
+    const latest = latestTicketFor(db, studentId);
+    if (latest && isActive(latest)) throw new ServiceError('already_in_queue');
+    const student = db.students.find((s) => s.id === studentId);
+    store.update((draft) => {
+      draft.tickets.forEach((t) => {
+        if (t.studentId === studentId) t.dismissed = true;
+      });
+      issueTicket(
+        draft,
+        { queue: kind, studentId, studentName: student?.name ?? 'Student', aheadAtJoin: aheadForNewcomer(draft, kind) },
+        now,
+      );
+      const usedCode = code && draft.codes.find((c) => c.code === code.code);
+      if (usedCode) usedCode.lastUsedAt = now.toISOString();
+    });
+    return currentTicketFor(store.get(), studentId, now) as CurrentTicket;
+  };
+
   const auth: AuthService = {
     async me() {
       await roundTrip(store);
+      dropRevokedSession();
       return meFrom(store.get(), sessionUserId());
     },
-    async signIn({ identifier, password }) {
+    async signIn({ identifier, password, remember }) {
       await roundTrip(store);
       const key = identifier.trim().toLowerCase();
       const student = store
         .get()
         .students.find((s) => s.matricNumber.toLowerCase() === key || s.email.toLowerCase() === key);
       if (!student || student.password !== password) throw new ServiceError('invalid_credentials');
-      setSession(student.id, 'browser');
+      // Checked after the password, so the status of an account isn't revealed to someone guessing.
+      if (student.status !== 'approved') throw new ServiceError(`account_${student.status}`);
+      setSession(student.id, 'browser', { remember, days: store.get().settings.rememberDays });
       return meFrom(store.get(), student.id) as Me;
     },
     async register({ name, matricNumber, email, password }) {
@@ -152,6 +206,7 @@ export function createMockServices(options: { dev: boolean }): Services {
         throw new ServiceError('email_taken');
       }
       const id = createId('stu');
+      const pending = db.settings.requireApproval;
       store.update((draft) => {
         draft.students.push({
           id,
@@ -159,20 +214,33 @@ export function createMockServices(options: { dev: boolean }): Services {
           matricNumber: matricNumber.trim().toUpperCase(),
           email: email.trim().toLowerCase(),
           password,
+          status: pending ? 'pending' : 'approved',
+          createdAt: new Date().toISOString(),
         });
       });
-      setSession(id, 'browser');
-      return meFrom(store.get(), id) as Me;
+      if (pending) return { status: 'pending' };
+      setSession(id, 'browser', { remember: true, days: store.get().settings.rememberDays });
+      return { status: 'approved', me: meFrom(store.get(), id) as Me };
     },
     async signOut() {
       await roundTrip(store);
       clearSession();
     },
+    signOutNotice,
     watchMe(listener) {
-      const emit = () => listener(meFrom(store.get(), sessionUserId()));
-      const stop = onSessionChange(emit);
+      // Also follows the data, so suspending or deleting an account signs that student out in every tab.
+      let last: string | undefined;
+      const emit = () => {
+        dropRevokedSession();
+        const me = meFrom(store.get(), sessionUserId());
+        const key = JSON.stringify(me);
+        if (key === last) return;
+        last = key;
+        listener(me);
+      };
+      const stops = [onSessionChange(emit), store.subscribe(emit)];
       queueMicrotask(emit);
-      return stop;
+      return () => stops.forEach((stop) => stop());
     },
   };
 
@@ -202,30 +270,8 @@ export function createMockServices(options: { dev: boolean }): Services {
       await roundTrip(store);
       const studentId = requireStudent();
       const now = new Date();
-      const db = store.get();
-      if (db.service.state === 'closed') throw new ServiceError('queue_closed');
-      const latest = latestTicketFor(db, studentId);
-      if (latest && isActive(latest)) throw new ServiceError('already_in_queue');
-      const code = kind === 'priority' ? assertCode(db, studentId, priorityCode ?? '', now) : undefined;
-      const student = db.students.find((s) => s.id === studentId);
-      store.update((draft) => {
-        draft.tickets.forEach((t) => {
-          if (t.studentId === studentId) t.dismissed = true;
-        });
-        issueTicket(
-          draft,
-          {
-            queue: kind,
-            studentId,
-            studentName: student?.name ?? 'Student',
-            aheadAtJoin: aheadForNewcomer(draft, kind),
-          },
-          now,
-        );
-        const usedCode = code && draft.codes.find((c) => c.code === code.code);
-        if (usedCode) usedCode.lastUsedAt = now.toISOString();
-      });
-      return currentTicketFor(store.get(), studentId, now) as NonNullable<ReturnType<typeof currentTicketFor>>;
+      const code = kind === 'priority' ? assertCode(store.get(), studentId, priorityCode ?? '', now) : undefined;
+      return issueFor(studentId, kind, code, now);
     },
     async leave(ticketId) {
       await roundTrip(store);
@@ -432,7 +478,8 @@ export function createMockServices(options: { dev: boolean }): Services {
       const key = email.trim().toLowerCase();
       const staff = store.get().staff.find((s) => s.email.toLowerCase() === key);
       if (!staff || staff.password !== password) throw new ServiceError('invalid_credentials');
-      setSession(staff.id, 'browser');
+      // Staff devices stay signed in like a remembered student (counter tablets).
+      setSession(staff.id, 'browser', { remember: true, days: store.get().settings.rememberDays });
       return meFrom(store.get(), staff.id) as Me;
     },
   };
@@ -596,7 +643,172 @@ export function createMockServices(options: { dev: boolean }): Services {
     revoke: (code, input) => decide((db, staffId, now) => revokeCode(db, code, staffId, input, now)),
   };
 
+  const adminAccounts: AdminAccountService = {
+    watchList({ status, q, offset, limit }, listener) {
+      return feed.watch(
+        (db) => accountPage(isAdmin() ? db : { ...db, students: [] }, { status, q, offset, limit: Math.min(limit, PAGE_MAX) }),
+        listener,
+      );
+    },
+    async create({ password, ...input }) {
+      if (password.length < 8) {
+        await roundTrip(store);
+        throw new ServiceError('weak_password');
+      }
+      return decide((db, staffId, now) => {
+        const clean = cleanInput(db, input);
+        const record: StudentRecord = {
+          id: createId('stu'),
+          ...clean,
+          password,
+          status: 'approved',
+          createdAt: now.toISOString(),
+          decidedAt: now.toISOString(),
+          decidedBy: staffId,
+        };
+        db.students.push(record);
+        return accountRow(db, record);
+      });
+    },
+    update: (id, input) =>
+      decide((db) => {
+        const target = db.students.find((s) => s.id === id);
+        if (!target) throw new ServiceError('not_found');
+        Object.assign(target, cleanInput(db, input, id));
+        for (const t of db.tickets) if (t.studentId === id) t.studentName = target.name;
+        return accountRow(db, target);
+      }),
+    approve: (id) => decide((db, staffId, now) => decideAccount(db, id, 'approve', staffId, now)),
+    reject: (id, { note }) => decide((db, staffId, now) => decideAccount(db, id, 'reject', staffId, now, note)),
+    suspend: (id, { note }) => decide((db, staffId, now) => decideAccount(db, id, 'suspend', staffId, now, note)),
+    reinstate: (id) => decide((db, staffId, now) => decideAccount(db, id, 'reinstate', staffId, now)),
+    async remove(id) {
+      const files = await decide((db, _staffId, now) => removeAccount(db, id, now));
+      await Promise.all(files.map((f) => deleteFile(f)));
+    },
+  };
+
+  const settings: SettingsService = {
+    watch(listener) {
+      return feed.watch((db) => db.settings, listener);
+    },
+    update: ({ version, ...patch }) =>
+      decide((db, staffId, now) => {
+        if (db.settings.version !== version) throw new ServiceError('settings_changed');
+        if (Object.keys(validateSettings(patch)).length > 0) throw new ServiceError('invalid_state', 'bad settings');
+        db.settings = { ...patch, location: { ...patch.location }, version: version + 1, updatedAt: now.toISOString(), updatedBy: staffId };
+        return db.settings;
+      }),
+  };
+
+  const display = (db: MockDb, nowMs: number): CheckInDisplay => {
+    const seconds = db.settings.qrRotateSeconds;
+    const window = checkInWindow(nowMs, seconds);
+    const code = checkInCode(CHECKIN_SECRET, window);
+    return {
+      code,
+      path: `/check-in?code=${code}`,
+      changesAt: new Date((window + 1) * seconds * 1000).toISOString(),
+      rotateSeconds: seconds,
+    };
+  };
+
+  const checkIn: CheckInService = {
+    watchDisplay(listener, onError) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let last = '';
+      const tick = () => {
+        clearTimeout(timer);
+        try {
+          requireStaff(anyStaff);
+        } catch (error) {
+          onError?.(error);
+          return;
+        }
+        const now = Date.now();
+        const value = display(store.get(), now);
+        if (value.code + value.changesAt !== last) {
+          last = value.code + value.changesAt;
+          listener(value);
+        }
+        timer = setTimeout(tick, Math.max(200, new Date(value.changesAt).getTime() - now + 50));
+      };
+      const stops = [store.subscribe(tick), onSessionChange(tick)];
+      queueMicrotask(tick);
+      return () => {
+        clearTimeout(timer);
+        stops.forEach((stop) => stop());
+      };
+    },
+    async scan(input) {
+      await roundTrip(store);
+      const now = Date.now();
+      const result = checkCheckInCode(input, CHECKIN_SECRET, now, store.get().settings.qrRotateSeconds);
+      if (result === 'expired') throw new ServiceError('checkin_code_expired');
+      if (result === 'invalid') throw new ServiceError('checkin_code_invalid');
+      return {
+        pass: `${now}.${signature(CHECKIN_SECRET, `pass:${now}`, 10)}`,
+        expiresAt: new Date(now + RULES.scanPassMinutes * 60_000).toISOString(),
+      };
+    },
+    async join({ pass, position }) {
+      await roundTrip(store);
+      const studentId = requireStudent();
+      const now = new Date();
+      const [issued, sig] = pass.split('.');
+      const issuedAt = Number(issued);
+      if (
+        !Number.isFinite(issuedAt) ||
+        sig !== signature(CHECKIN_SECRET, `pass:${issuedAt}`, 10) ||
+        now.getTime() - issuedAt > RULES.scanPassMinutes * 60_000
+      ) {
+        throw new ServiceError('checkin_pass_expired');
+      }
+      const db = store.get();
+      const current = currentTicketFor(db, studentId, now);
+      if (current && isActive(current.ticket)) return current;
+      const { settings } = db;
+      if (settings.requireLocation) {
+        if (!position) throw new ServiceError('location_required');
+        const check = checkLocation(position, settings.location, settings.radiusMeters);
+        if (!check.ok) throw new ServiceError(check.reason === 'too_far' ? 'location_too_far' : 'location_inaccurate');
+      }
+      // A working priority code puts the student in the priority queue.
+      const mine = latestCode(db, studentId);
+      const usable = mine && checkPriorityCode(mine.code, mine, studentId, now).ok ? mine : undefined;
+      return issueFor(studentId, usable ? 'priority' : 'general', usable, now);
+    },
+  };
+
+  const location: LocationService = {
+    async current() {
+      const mode = store.get().dev.location ?? 'cafeteria';
+      const { location: point, radiusMeters } = store.get().settings;
+      // Metres to degrees of latitude, near enough for a mock.
+      const north = (m: number) => m / 111_320;
+      if (mode !== 'real') {
+        await sleep(600);
+        if (mode === 'denied') throw new ServiceError('location_denied');
+        if (mode === 'far') return { lat: point.lat + north(2400), lng: point.lng, accuracy: 18 };
+        if (mode === 'vague') return { lat: point.lat + north(radiusMeters + 250), lng: point.lng, accuracy: 900 };
+        return { lat: point.lat + north(radiusMeters / 4), lng: point.lng, accuracy: 24 };
+      }
+      if (typeof navigator === 'undefined' || !('geolocation' in navigator)) throw new ServiceError('location_unavailable');
+      return new Promise<GeoReading>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+          (err) => reject(new ServiceError(err.code === err.PERMISSION_DENIED ? 'location_denied' : 'location_unavailable')),
+          { enableHighAccuracy: true, timeout: 15_000, maximumAge: 30_000 },
+        );
+      });
+    },
+  };
+
   return {
+    checkIn,
+    location,
+    adminAccounts,
+    settings,
     adminApplications,
     adminCodes,
     auth,

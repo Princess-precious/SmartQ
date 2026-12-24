@@ -8,6 +8,7 @@ import { nextStreak } from '@/domain/queue';
 import { RULES } from '@/domain/rules';
 import { canMarkMissed, transitionTicket, type TicketEvent } from '@/domain/ticket';
 import type {
+  ServiceRecord,
   Announcement,
   ConsoleView,
   Counter,
@@ -67,8 +68,8 @@ function ownCounter(db: MockDb, counterId: string, staffId: string): CounterReco
   return counter;
 }
 
-function step(db: MockDb, ticket: TicketRecord, event: TicketEvent, now: Date): void {
-  const next = { ...ticket, ...transitionTicket(ticket, event, now) };
+function step(db: MockDb, ticket: TicketRecord, event: TicketEvent, now: Date, extra?: Partial<TicketRecord>): void {
+  const next = { ...ticket, ...transitionTicket(ticket, event, now), ...extra };
   db.tickets[db.tickets.indexOf(ticket)] = next;
 }
 
@@ -178,17 +179,21 @@ export function callNext(
 
   const previousStreak = db.service.priorityStreak;
   if (current) {
-    step(db, current, { type: 'serve' }, now);
+    step(db, current, { type: 'serve' }, now, { endedBy: staffId });
     recordDuration(db, current, now);
   }
   counter.currentTicketId = undefined;
   counter.lastCall = undefined;
   if (!next) return;
+  callAt(db, counter, next, now, current?.id, previousStreak);
+}
 
+/** Call `next` to this counter and announce it. */
+function callAt(db: MockDb, counter: CounterRecord, next: TicketRecord, now: Date, previousTicketId: string | undefined, previousStreak: number): void {
   step(db, next, { type: 'call', counterLabel: counter.label }, now);
   db.service.priorityStreak = nextStreak(db.service.priorityStreak, next.queue);
   counter.currentTicketId = next.id;
-  counter.lastCall = { calledTicketId: next.id, previousTicketId: current?.id, previousStreak, at: now.getTime() };
+  counter.lastCall = { calledTicketId: next.id, previousTicketId, previousStreak, at: now.getTime() };
   announce(db, counter, next.number, 'call', now);
 }
 
@@ -220,6 +225,7 @@ export function undoCallNext(db: MockDb, counterId: string, staffId: string, now
       ...previous,
       status: 'called',
       servedAt: undefined,
+      endedBy: undefined,
       version: previous.version + 1,
     };
     db.service.durations = db.service.durations.slice(0, -1);
@@ -246,7 +252,7 @@ export function markServed(db: MockDb, counterId: string, staffId: string, now: 
   const counter = ownCounter(db, counterId, staffId);
   const current = requireCurrent(db, counter);
   expectCurrent(current, expected);
-  step(db, current, { type: 'serve' }, now);
+  step(db, current, { type: 'serve' }, now, { endedBy: staffId });
   recordDuration(db, current, now);
   counter.currentTicketId = undefined;
   counter.lastCall = undefined;
@@ -257,9 +263,62 @@ export function markMissed(db: MockDb, counterId: string, staffId: string, now: 
   const current = requireCurrent(db, counter);
   expectCurrent(current, expected);
   if (!canMarkMissed(current, now)) throw new ServiceError('too_early');
-  step(db, current, { type: 'miss' }, now);
+  step(db, current, { type: 'miss' }, now, { endedBy: staffId });
   counter.currentTicketId = undefined;
   counter.lastCall = undefined;
+}
+
+/** When the current service at this counter ends on its own, or undefined. */
+function autoEndTime(db: MockDb, current: TicketRecord | undefined): number | undefined {
+  const minutes = db.settings.autoEndMinutes;
+  if (minutes === null || !current?.firstCalledAt) return undefined;
+  return new Date(current.firstCalledAt).getTime() + minutes * 60_000;
+}
+
+/**
+ * Settings → automatic end: at attendant-run counters, a service open longer than the limit is marked
+ * served (recorded as `auto`) and, if the queue is open and someone is waiting, the next student is called.
+ * Simulated counters end their own services. Returns whether anything changed.
+ */
+export function autoEndServices(db: MockDb, now: Date): boolean {
+  let changed = false;
+  for (const counter of db.counters) {
+    if (!counter.open || !counter.claimedBy) continue;
+    const current = currentAt(db, counter);
+    const endAt = autoEndTime(db, current);
+    if (!current || endAt === undefined || now.getTime() < endAt) continue;
+    step(db, current, { type: 'serve' }, now, { endedBy: 'auto' });
+    recordDuration(db, current, now);
+    counter.currentTicketId = undefined;
+    counter.lastCall = undefined;
+    changed = true;
+    const next = db.service.state === 'open' ? waitingOrder(db)[0] : undefined;
+    if (next) {
+      callAt(db, counter, next, now, undefined, db.service.priorityStreak);
+      // Not undoable: no one pressed anything.
+      counter.lastCall = undefined;
+    }
+  }
+  return changed;
+}
+
+function serviceRecords(db: MockDb, counter: CounterRecord): ServiceRecord[] {
+  return db.tickets
+    .filter((t) => t.counterLabel === counter.label && (t.status === 'served' || t.status === 'missed'))
+    .map((t): ServiceRecord => {
+      const staff = t.endedBy && t.endedBy !== 'auto' ? db.staff.find((s) => s.id === t.endedBy) : undefined;
+      return {
+        ticketId: t.id,
+        number: t.number,
+        studentName: t.studentName,
+        outcome: t.status === 'served' ? 'served' : 'missed',
+        ...(t.firstCalledAt ? { calledAt: t.firstCalledAt } : {}),
+        endedAt: (t.status === 'served' ? t.servedAt : t.missedAt) ?? t.lastCalledAt ?? t.joinedAt,
+        endedBy: t.endedBy === 'auto' ? 'auto' : staff ? { id: staff.id, name: staff.name } : null,
+      };
+    })
+    .sort((a, b) => b.endedAt.localeCompare(a.endedAt))
+    .slice(0, 5);
 }
 
 export function consoleView(db: MockDb, counterId: string, now: Date): ConsoleView {
@@ -287,6 +346,11 @@ export function consoleView(db: MockDb, counterId: string, now: Date): ConsoleVi
             at: new Date(undoable.at).toISOString(),
           }
         : undefined,
+    recent: serviceRecords(db, counter),
+    ...(() => {
+      const at = autoEndTime(db, currentAt(db, counter));
+      return at === undefined ? {} : { autoEndAt: new Date(at).toISOString() };
+    })(),
     updatedAt: now.toISOString(),
   };
 }

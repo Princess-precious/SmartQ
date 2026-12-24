@@ -1,5 +1,5 @@
 import type { StatusGlyph } from '@/components/ui/StatusLabel';
-import type { AdminListStatus, ApplicationStatus, CodeListStatus, CodeRowStatus, SupportCategory } from '@/domain/types';
+import type { AccountListStatus, AccountStatus, AdminListStatus, ApplicationStatus, CodeListStatus, CodeRowStatus, SupportCategory } from '@/domain/types';
 
 /** Short category names for staff lists (the student form uses fuller wording). */
 export const CATEGORY_LABEL: Record<SupportCategory, string> = {
@@ -79,4 +79,25 @@ export function daysUntil(iso: string, now: Date): string {
   if (days === 0) return 'today';
   if (days > 0) return `in ${days} ${days === 1 ? 'day' : 'days'}`;
   return `${-days} ${days === -1 ? 'day' : 'days'} ago`;
+}
+
+export const ACCOUNT_TAB_LABEL: Record<AccountListStatus, string> = {
+  pending: 'Waiting for approval',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  suspended: 'Suspended',
+  all: 'All',
+};
+
+export const ACCOUNT_STATUS: Record<AccountStatus, { text: string; glyph: StatusGlyph; tone: 'neutral' | 'success' | 'warning' | 'danger' }> = {
+  pending: { text: 'Waiting', glyph: 'pending', tone: 'warning' },
+  approved: { text: 'Approved', glyph: 'check', tone: 'success' },
+  rejected: { text: 'Rejected', glyph: 'x', tone: 'neutral' },
+  suspended: { text: 'Suspended', glyph: 'blocked', tone: 'danger' },
+};
+
+const ACCOUNT_STATUSES = Object.keys(ACCOUNT_TAB_LABEL) as AccountListStatus[];
+
+export function parseAccountStatus(value: string | null): AccountListStatus {
+  return ACCOUNT_STATUSES.includes(value as AccountListStatus) ? (value as AccountListStatus) : 'pending';
 }

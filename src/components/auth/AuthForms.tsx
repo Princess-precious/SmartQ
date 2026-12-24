@@ -2,16 +2,18 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { FormPage } from '@/components/student/templates';
 import { Banner } from '@/components/ui/Banner';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
+import { CheckBadge } from '@/components/ui/CheckBadge';
 import { PasswordInput, TextInput } from '@/components/ui/Field';
 import { homeFor } from '@/lib/roles';
 import { safeNext } from '@/lib/safeNext';
 import { errorMessage } from '@/services/errorCopy';
 import { isServiceError } from '@/services/errors';
-import { useMe, useServices } from '@/services/react';
+import type { CafeteriaSettings } from '@/domain/types';
+import { useLive, useMe, useServices } from '@/services/react';
 
 function useNext() {
   const next = safeNext(useSearchParams().get('next'));
@@ -25,6 +27,8 @@ function useNext() {
   return next;
 }
 
+const noSubscribe = () => () => {};
+
 function withNext(path: string, next: string) {
   return next === '/' ? path : `${path}?next=${encodeURIComponent(next)}`;
 }
@@ -34,6 +38,11 @@ export function SignInForm() {
   const router = useRouter();
   const next = useNext();
   const [identifier, setIdentifier] = useState('');
+  const [remember, setRemember] = useState(true);
+  // Read from the device after hydration (the server render has none).
+  const notice = useSyncExternalStore(noSubscribe, () => services.auth.signOutNotice(), () => null);
+  const settings = useLive<CafeteriaSettings>((s, l) => s.settings.watch(l));
+  const days = settings.status === 'ready' ? settings.data.rememberDays : 30;
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -53,7 +62,7 @@ export function SignInForm() {
     setPending(true);
     setError(undefined);
     try {
-      await services.auth.signIn({ identifier, password });
+      await services.auth.signIn({ identifier, password, remember });
       router.replace(next);
     } catch (caught) {
       setError(errorMessage(caught));
@@ -67,6 +76,12 @@ export function SignInForm() {
         {error ? (
           <Banner tone="danger" role="alert">
             <span id="signin-error">{error}</span>
+          </Banner>
+        ) : notice ? (
+          <Banner tone="info">
+            {notice === 'expired'
+              ? 'You were signed out because SmartQ wasn’t opened on this device for a while. Sign in again to continue.'
+              : 'You were signed out because your account changed. Sign in again, or visit the cafeteria office if that doesn’t work.'}
           </Banner>
         ) : null}
         <TextInput
@@ -88,6 +103,22 @@ export function SignInForm() {
           onChange={(e) => setPassword(e.target.value)}
           error={missing.password}
         />
+        <label className="flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            name="remember"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+            aria-describedby="remember-hint"
+            className="mt-0.5 size-5 shrink-0 cursor-pointer accent-primary"
+          />
+          <span>
+            <span className="block text-body font-medium text-fg">Remember me</span>
+            <span id="remember-hint" className="mt-0.5 block text-micro text-fg-subtle">
+              Stay signed in on this device until you haven’t opened SmartQ for {days} days. Untick on a shared phone.
+            </span>
+          </span>
+        </label>
         <div className="grid gap-3 pb-6">
           <Button type="submit" size="lg" fullWidth loading={pending}>
             Sign in
@@ -117,6 +148,10 @@ export function RegisterForm() {
   const [errors, setErrors] = useState<Partial<Record<RegisterField, string>>>({});
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
+  const [waiting, setWaiting] = useState<string>();
+  useEffect(() => {
+    if (waiting) document.getElementById('waiting-title')?.focus();
+  }, [waiting]);
 
   const set = (field: RegisterField) => (e: { target: { value: string } }) =>
     setValues((v) => ({ ...v, [field]: e.target.value }));
@@ -138,12 +173,17 @@ export function RegisterForm() {
     setPending(true);
     setError(undefined);
     try {
-      await services.auth.register({
+      const result = await services.auth.register({
         name: values.name.trim(),
         matricNumber: values.matricNumber.trim().toUpperCase(),
         email: values.email.trim(),
         password: values.password,
       });
+      if (result.status === 'pending') {
+        setWaiting(values.matricNumber.trim().toUpperCase());
+        setPending(false);
+        return;
+      }
       router.replace(next);
     } catch (caught) {
       // Field-level problems go next to the field; the rest above the form.
@@ -162,6 +202,30 @@ export function RegisterForm() {
       } else setError(errorMessage(caught));
       setPending(false);
     }
+  }
+
+  if (waiting) {
+    return (
+      <FormPage back={{ href: '/', label: 'Queue' }} title="Account created" intro="One more step before you can sign in.">
+        <div className="grid gap-5 pb-6">
+          <div className="flex items-start gap-4">
+            <CheckBadge state="pending" />
+            <div>
+              <h2 id="waiting-title" tabIndex={-1} className="text-title-sm font-semibold outline-none">
+                Waiting for approval
+              </h2>
+              <p className="mt-1 text-body text-fg-muted">
+                The cafeteria office checks <span className="tabular font-medium text-fg">{waiting}</span> against
+                student records, usually within a day. Then you can sign in with the password you chose.
+              </p>
+            </div>
+          </div>
+          <ButtonLink href={withNext('/sign-in', next)} variant="secondary" size="lg" fullWidth>
+            Go to sign in
+          </ButtonLink>
+        </div>
+      </FormPage>
+    );
   }
 
   return (
